@@ -6,9 +6,9 @@ toolchain go1.27.4
 
 require (
 	github.com/golang-jwt/jwt/v5 v5.2.2
-	github.com/panyam/goutils v0.1.14
-	github.com/panyam/oneauth v0.3.22
-	github.com/panyam/oneauth/oauth2 v0.3.22
+	github.com/panyam/goutils v0.1.16
+	github.com/panyam/oneauth v0.3.26
+	github.com/panyam/oneauth/oauth2 v0.3.26
 	golang.org/x/oauth2 v0.38.0
 	gopkg.in/yaml.v3 v3.0.1
 )
@@ -21,5 +21,5 @@ require (
 	go.opentelemetry.io/otel v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	golang.org/x/crypto v0.57.0 // indirect
-	golang.org/x/sys v0.48.0 // indirect
+	golang.org/x/sys v0.49.0 // indirect
 )
