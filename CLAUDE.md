@@ -24,7 +24,7 @@ Each of these directories has a CLAUDE.md with its own gotchas, loaded when a se
 
 ## Versions and releases
 
-- goapplib, its nested Go modules (`storage` and its backends, and `dsmigrate`) and the three TS packages share the version in `VERSION`. A PR that bumps one bumps all of them, and the first PR after a release that changes any package bumps them. CI checks it (`scripts/check-versions.sh`). A release tags each nested module as `<dir>/vX.Y.Z` beside `vX.Y.Z`.
+- goapplib, its nested Go modules (`storage` and its backends) and the three TS packages share the version in `VERSION`. `dsmigrate` has its own version line in `.dagbump.yaml`: oneauth requires it, and goapplib requires oneauth, so one shared unit would make a cycle. A PR that bumps one bumps all of them, and the first PR after a release that changes any package bumps them. CI checks it (`scripts/check-versions.sh`). A release tags each nested module as `<dir>/vX.Y.Z` beside `vX.Y.Z`.
 - A dependency two modules share moves in all of them at once, since an app importing both gets the higher version (oneauth, for one).
 - Run `go get dep@vX` only in modules whose go.mod already lists dep, then `go mod tidy` in each. In a module without it, `go get` raises unrelated indirects (s3 got x/tools and testify in #229).
 - Bumps are patches by default, even for new API. Ask before a minor.
