@@ -9,6 +9,7 @@ The storage module, `github.com/panyam/goapplib/storage`: mounts, connections an
 - Each nested module requires `storage` at `VERSION` with a `replace` to the local folder. `scripts/check-versions.sh` fails when a require says otherwise, and `release.sh` moves the requires at release. `scripts/CLAUDE.md` has the steps.
 - The S3 and GCS modules under `drivers/` hold both the mount driver and the blob store (`s3blobs`, `gcsblobs`), so each cloud's SDK is in one module. `blobs/blobstest` and `mounts/mountstest` are the contract suites a new store or driver runs.
 - `make go-test` tests every nested module (`scripts/go-modules.sh` lists them).
+- A storage package that imports a new module needs `go mod tidy` in `docsite/` and in every nested module too, since they build storage through the `replace`. Otherwise CI's `build` and `exercise-storage` fail with "updates to go.mod needed" (#266).
 
 ## Gotchas
 

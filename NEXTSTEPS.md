@@ -6,13 +6,13 @@ Maintained by /checkpoint: one thread per branch, pruned when the branch merges.
 ## At a glance
 
 - No active mission. goapplib's storage work for agni's `mission_linked_sources` (panyam/agni#1722) shipped in v0.7.26.
-- v0.7.42 is the latest tag (2026-11-27). v0.7.41 added `dsmigrate`, and notation uses it through oneauth v0.3.25 to upgrade pre-oneauth auth records on read. v0.7.42 (#255) authorizes every content-services RPC, adds `OwnerOnly()` to collections, tags and likes, and stops clients acting as other users. Notation runs it (panyam/notation#324). No other consumer uses the content services.
+- v0.7.48 is the latest tag (2026-11-30). #266 merged after it and is unreleased: the GitHub mount now asks oneauth's `GitHubHostsFor` for the LFS host, so GHE.com reads LFS from `<tenant>.ghe.com` (#265). Notation runs the content-services authz from v0.7.42 (panyam/notation#324). No other consumer uses the content services.
 - Waiting on consumers to port onto tsappkit-dock 0.7.11: panyam/diffpp#172 and turnforge/lilbattle#203. lilbattle#203 also moves the mobile viewer off the deprecated `MobileBottomDrawer`, and needs lilbattle's dockview 1.17 upgraded to 4.13+ first. lilbattle#201 (the v0.7.3 upgrade) is still open. #146 waits on lilbattle's mobile port.
 - Waiting: content services (#6–#9, #13–#15, #17), #18, #19, #28, #29, #43, #44, #49, #56, #64, #82, #83, #118, #146, #223 (parallel fetches and live tests for bucket views), #225 (lazy bucket views, which #242 did for GitHub through `FetchingLocalizer`).
-- This run: released v0.7.41 and v0.7.42 (#255 merged). No branch threads are open.
+- This run: closed out storage/github-ghe-lfs (PR #266 merged). No branch threads are open.
 
 ## Across threads
 
 - Closed missions (#33, #34, #60, #74, #91, #150) keep their exercises in CI as regression checks. `mission_server_nav` (#40, #38) was considered on 2026-10-06 and not started, since no consumer asked for it.
-- goapplib requires oneauth v0.3.22, and storage requires oneauth/oauth2 v0.3.22. Every go.mod keeps `go 1.26.9` as importers' floor and builds on `toolchain go1.27.4`. thambura, diffpp and lilbattle get an upgrade ticket when they next bump goapplib.
+- goapplib requires oneauth v0.3.26, and storage requires oneauth/oauth2 v0.3.26. Every go.mod keeps `go 1.26.9` as importers' floor and builds on `toolchain go1.27.4`. thambura, diffpp and lilbattle get an upgrade ticket when they next bump goapplib.
 - CodeQL alert 9 (`go/request-forgery` on the SNS certificate fetch) is dismissed as a false positive, as alert 7 was. The URL is checked against `sns.<region>.amazonaws.com` before any request.
