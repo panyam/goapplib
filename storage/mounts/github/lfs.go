@@ -15,24 +15,29 @@ import (
 
 	"github.com/panyam/goapplib/storage/blobs"
 	"github.com/panyam/goapplib/storage/mounts"
+	oneauth "github.com/panyam/oneauth/oauth2"
 )
 
 // lfsBatchSize is how many objects one batch request asks for. GitHub accepts 100.
 const lfsBatchSize = 100
 
 // WithLFSURL sets the web host whose "/{owner}/{repo}.git/info/lfs" serves the repo's LFS batch
-// API, such as a test's fake. The default follows the API base: https://github.com for GitHub's own
-// API, and the base without "/api/v3" for a GitHub Enterprise Server host.
+// API, such as a test's fake. The default is the web host of the API base, from
+// oauth2.GitHubHostsFor: https://github.com for GitHub's own API, the base without "/api/v3" for
+// a GitHub Enterprise Server host, and https://acme.ghe.com for https://api.acme.ghe.com. Without
+// it, a base GitHubHostsFor refuses, such as plain http to a host that isn't loopback, fails each
+// LFS read with mounts.ErrInvalidArgument.
 func WithLFSURL(u string) Option { return func(d *Driver) { d.lfsURL = strings.TrimRight(u, "/") } }
 
-func (d *Driver) lfsHost() string {
-	switch {
-	case d.lfsURL != "":
-		return d.lfsURL
-	case d.base == DefaultBaseURL:
-		return "https://github.com"
+func (d *Driver) lfsHost() (string, error) {
+	if d.lfsURL != "" {
+		return d.lfsURL, nil
 	}
-	return strings.TrimSuffix(d.base, "/api/v3")
+	h, err := oneauth.GitHubHostsFor(d.base)
+	if err != nil {
+		return "", err
+	}
+	return h.Web, nil
 }
 
 // lfsFile is a pointer found at Path.
@@ -87,7 +92,12 @@ func (d *Driver) lfsBatch(ctx context.Context, rp string, creds mounts.Credentia
 	if err != nil {
 		return err
 	}
-	u := d.lfsHost() + "/" + strings.TrimPrefix(rp, "/repos/") + ".git/info/lfs/objects/batch"
+	first := files[0].Path
+	host, err := d.lfsHost()
+	if err != nil {
+		return lfsErr(first, mounts.ErrInvalidArgument, "no LFS host for the API base: %v", err)
+	}
+	u := host + "/" + strings.TrimPrefix(rp, "/repos/") + ".git/info/lfs/objects/batch"
 	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body))
 	if err != nil {
 		return err
@@ -102,7 +112,6 @@ func (d *Driver) lfsBatch(ctx context.Context, rp string, creds mounts.Credentia
 		// The LFS API takes a token as a basic-auth password, as git does.
 		hreq.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("x-access-token:"+tok)))
 	}
-	first := files[0].Path
 	resp, err := d.client.Do(hreq)
 	if err != nil {
 		return lfsErr(first, mounts.ErrUnavailable, "the LFS batch API failed: %v", err)
