@@ -131,3 +131,12 @@ func TestLiveGCS(t *testing.T) {
 		t.Fatalf("walked %d files, %v; want at least one, read without error", n, err)
 	}
 }
+
+// A live mount over a bucket is written with GCS's generation preconditions, versioned or not (agni
+// issue 2005).
+func TestALiveMountWritesToGCS(t *testing.T) {
+	for _, versioned := range []bool{true, false} {
+		srv := fake(t, versioned)
+		mountstest.RunWriter(t, newDriver(t, srv), mounts.Mount{Kind: mounts.KindGCS, Source: "gs://designs/boards", Mode: mounts.ModeLive}, creds)
+	}
+}

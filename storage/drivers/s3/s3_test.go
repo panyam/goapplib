@@ -58,12 +58,12 @@ func fakeWith(t *testing.T, versioned bool, wrap func(http.Handler) http.Handler
 	return srv.URL, c
 }
 
-// ifMatch answers a GET whose If-Match names another ETag with S3's 412, since gofakes3 checks
-// If-Match only on a PUT. S3 itself checks it on a GET.
+// ifMatch answers a GET or DELETE whose If-Match names another ETag with S3's 412, since gofakes3
+// checks If-Match only on a PUT. S3 itself checks it on a GET and a DELETE.
 func ifMatch(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		want := r.Header.Get("If-Match")
-		if r.Method == http.MethodGet && want != "" {
+		if (r.Method == http.MethodGet || r.Method == http.MethodDelete) && want != "" {
 			head := httptest.NewRecorder()
 			hr := r.Clone(r.Context())
 			hr.Method = http.MethodHead
@@ -225,5 +225,14 @@ func TestListingFallsBackToETagsWithoutListVersions(t *testing.T) {
 	put(t, c, "boards/jetson/README.md", "rev 2")
 	if b, err := fs.ReadFile(fsys, "README.md"); !errors.Is(err, mounts.ErrConflict) {
 		t.Errorf("ReadFile after the change = %q, %v; want ErrConflict from the ETag pin", b, err)
+	}
+}
+
+// A live mount over a bucket is written with S3's conditional writes, versioned or not (agni issue
+// 2005).
+func TestALiveMountWritesToS3(t *testing.T) {
+	for _, versioned := range []bool{true, false} {
+		url, _ := fake(t, versioned)
+		mountstest.RunWriter(t, newDriver(t, url), mounts.Mount{Kind: mounts.KindS3, Source: "s3://designs/boards", Mode: mounts.ModeLive}, creds)
 	}
 }
