@@ -64,3 +64,19 @@ func TestTheDriverRefusesAWSCredentials(t *testing.T) {
 		t.Fatal("AWS credentials were accepted")
 	}
 }
+
+// A server signs as itself with DefaultCredentials. AZURE_STORAGE_KEY names an account key, as
+// Azurite needs, and otherwise the Azure SDK's default chain signs.
+func TestDefaultCredentials(t *testing.T) {
+	t.Setenv("AZURE_STORAGE_KEY", "a2V5")
+	c, err := azblob.DefaultCredentials("acct")
+	if k, ok := c.(azblob.SharedKey); err != nil || !ok || k.Account != "acct" || k.Key != "a2V5" {
+		t.Errorf("with AZURE_STORAGE_KEY, DefaultCredentials = %#v, %v; want the account's shared key", c, err)
+	}
+	t.Setenv("AZURE_STORAGE_KEY", "")
+	if c, err := azblob.DefaultCredentials("acct"); err == nil {
+		if _, ok := c.(azblob.Credential); !ok {
+			t.Errorf("without a key, DefaultCredentials = %#v; want the SDK's default chain", c)
+		}
+	}
+}

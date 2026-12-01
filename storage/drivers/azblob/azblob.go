@@ -14,7 +14,8 @@
 //
 // The driver signs with mounts.BearerCredentials, asking them for a token for Resource, which an
 // Entra ID connection gives for any of its sign-ins, workload and managed identities included. It
-// also signs with SharedKey, for Azurite and for a team that holds an account key. Nil credentials
+// also signs with SharedKey, for Azurite and for a team that holds an account key, and with
+// Credential, any Azure SDK credential, for a process that signs as itself (DefaultCredentials). Nil credentials
 // read a container with public access. Any other kind returns mounts.ErrInvalidArgument.
 package azblob
 
@@ -25,12 +26,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"sort"
 	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/streaming"
+	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	sdk "github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/bloberror"
@@ -59,6 +62,30 @@ type SharedKey struct {
 
 // CredentialKind returns "azure-shared-key".
 func (SharedKey) CredentialKind() string { return "azure-shared-key" }
+
+// Credential signs with any Azure SDK credential, such as azidentity's DefaultAzureCredential, for a
+// process that signs as itself rather than through a connection.
+type Credential struct {
+	Cred azcore.TokenCredential
+}
+
+// CredentialKind returns "azure".
+func (Credential) CredentialKind() string { return "azure" }
+
+// DefaultCredentials are how a server signs as itself, for a store it writes to, such as uploads in
+// a container (agni issue 1910). AZURE_STORAGE_KEY, when set, is the account's key, as Azurite needs.
+// Otherwise azidentity's DefaultAzureCredential signs: a workload identity on AKS, a managed
+// identity, or the AZURE_* environment variables.
+func DefaultCredentials(account string) (mounts.Credentials, error) {
+	if key := os.Getenv("AZURE_STORAGE_KEY"); key != "" {
+		return SharedKey{Account: account, Key: key}, nil
+	}
+	cred, err := azidentity.NewDefaultAzureCredential(nil)
+	if err != nil {
+		return nil, fmt.Errorf("%w: no Azure credentials: %v", mounts.ErrPermissionDenied, err)
+	}
+	return Credential{Cred: cred}, nil
+}
 
 type options struct {
 	endpoint string
@@ -135,6 +162,8 @@ func (o options) newClient(account string, creds mounts.Credentials) (*sdk.Clien
 		}
 	case *SharedKey:
 		return o.newClient(account, *cr)
+	case Credential:
+		c, err = sdk.NewClient(url, cr.Cred, co)
 	default:
 		ts, terr := mounts.TokenSourceFor(creds, Resource)
 		if terr != nil {
@@ -419,4 +448,5 @@ func (a *storageAccount) err(what string, err error, pinned bool) error {
 var (
 	_ bucket.Writable    = (*storageAccount)(nil)
 	_ mounts.Credentials = SharedKey{}
+	_ mounts.Credentials = Credential{}
 )
