@@ -5,6 +5,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -151,5 +152,68 @@ func TestLFSObjectSizeCountsTowardTheLimits(t *testing.T) {
 	m := mounts.Mount{Name: "board", Kind: mounts.KindGitHub, Source: e.repo.Source(), Mode: mounts.ModeSnapshot, Version: commit}
 	if _, err := drv.Prepare(e.ctx, m, nil); !errors.Is(err, mounts.ErrTooLarge) {
 		t.Errorf("Prepare = %v; want ErrTooLarge, since the object passes 600 bytes and its pointer doesn't", err)
+	}
+}
+
+// hostRouter sends every request to the fake at to, and records the host each LFS batch named.
+type hostRouter struct {
+	to      *url.URL
+	batches []string
+}
+
+func (h *hostRouter) RoundTrip(r *http.Request) (*http.Response, error) {
+	if strings.HasSuffix(r.URL.Path, "/info/lfs/objects/batch") {
+		h.batches = append(h.batches, r.URL.Host)
+	}
+	r = r.Clone(r.Context())
+	r.URL.Scheme, r.URL.Host, r.Host = h.to.Scheme, h.to.Host, ""
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func routedLFSEnv(t *testing.T, base string) (*env, *github.Driver, *hostRouter, mounts.Mount) {
+	t.Helper()
+	e := newEnv(t, true)
+	e.gh.AddToken("tok")
+	e.repo.Grant("tok")
+	commit, _ := e.repo.CommitLFS("main", "designs/big.kicad_pcb", design)
+	to, err := url.Parse(e.gh.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := &hostRouter{to: to}
+	drv := github.New(e.blobs, github.WithBaseURL(base), github.WithHTTPClient(&http.Client{Transport: rt}))
+	m := mounts.Mount{Name: "board", Kind: mounts.KindGitHub, Source: e.repo.Source(), Mode: mounts.ModeSnapshot, Version: commit}
+	return e, drv, rt, m
+}
+
+func TestLFSOnGHEComGoesToTheWebHost(t *testing.T) {
+	e, drv, rt, m := routedLFSEnv(t, "https://api.acme.ghe.com")
+	m, err := drv.Prepare(e.ctx, m, static("tok"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rt.batches) != 1 || rt.batches[0] != "acme.ghe.com" {
+		t.Errorf("LFS batches went to %q, want one to acme.ghe.com", rt.batches)
+	}
+	fsys, err := drv.Open(e.ctx, m, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := fs.ReadFile(fsys, "designs/big.kicad_pcb"); err != nil || string(b) != design {
+		t.Errorf("ReadFile = %q, %v; want the LFS object", b, err)
+	}
+}
+
+func TestLFSRefusesABaseWithNoWebHost(t *testing.T) {
+	e, drv, rt, m := routedLFSEnv(t, "http://ghe.example.com/api/v3")
+	_, err := drv.Prepare(e.ctx, m, static("tok"))
+	if !errors.Is(err, mounts.ErrLFS) || !errors.Is(err, mounts.ErrInvalidArgument) {
+		t.Fatalf("Prepare = %v; want ErrLFS and ErrInvalidArgument, since the web host of a plain-http API root isn't known", err)
+	}
+	if !strings.Contains(err.Error(), "designs/big.kicad_pcb") {
+		t.Errorf("Prepare error %q should name the path", err)
+	}
+	if len(rt.batches) != 0 {
+		t.Errorf("LFS batches went to %q, want none", rt.batches)
 	}
 }
