@@ -1,7 +1,6 @@
 package azblob_test
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -96,41 +95,9 @@ func TestDriverContractOnAzurite(t *testing.T) {
 // ETag (agni issue 1910).
 func TestALiveMountWritesToAzurite(t *testing.T) {
 	endpoint, key := azurite(t)
-	ctx := context.Background()
 	name, _ := newContainer(t, endpoint, key, nil, "", nil)
 	d := azblob.New(newStore(t), azblob.WithEndpoint(endpoint))
-	live := mounts.Mount{Kind: mounts.KindAzBlob, Source: "azblob://" + azuriteAccount + "/" + name + "/boards", Mode: mounts.ModeLive}
-
-	res, err := d.Put(ctx, live, key, mounts.PutRequest{Path: "gw/design.yaml", Data: []byte("entry: gw.kicad_sch\n")})
-	if err != nil || res.File == "" {
-		t.Fatalf("creating gw/design.yaml gave %v, %v", res, err)
-	}
-	if _, err := d.Put(ctx, live, key, mounts.PutRequest{Path: "gw/design.yaml", Data: []byte("x")}); !errors.Is(err, mounts.ErrConflict) {
-		t.Errorf("creating it again gave %v; want ErrConflict", err)
-	}
-	if _, err := d.Put(ctx, live, key, mounts.PutRequest{Path: "gw/design.yaml", Data: []byte("x"), IfMatch: "\"0x1\""}); !errors.Is(err, mounts.ErrConflict) {
-		t.Errorf("a write against a stale ETag gave %v; want ErrConflict", err)
-	}
-	ver, err := d.Stat(ctx, live, key, "gw/design.yaml")
-	if err != nil || ver != res.File {
-		t.Fatalf("Stat gave %q, %v; want %q", ver, err, res.File)
-	}
-	if _, err := d.Put(ctx, live, key, mounts.PutRequest{Path: "gw/design.yaml", Data: []byte("entry: gw.edn\n"), IfMatch: ver}); err != nil {
-		t.Fatalf("a write against the current ETag gave %v", err)
-	}
-	f, err := d.Open(ctx, live, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, err := fs.ReadFile(f, "gw/design.yaml"); err != nil || !bytes.Equal(got, []byte("entry: gw.edn\n")) {
-		t.Errorf("the mount reads %q, %v", got, err)
-	}
-	if _, err := d.Delete(ctx, live, key, mounts.DeleteRequest{Path: "gw/design.yaml", IfMatch: mounts.AnyVersion}); err != nil {
-		t.Fatalf("deleting gave %v", err)
-	}
-	if _, err := d.Stat(ctx, live, key, "gw/design.yaml"); !errors.Is(err, mounts.ErrNotFound) {
-		t.Errorf("after the delete Stat gave %v; want ErrNotFound", err)
-	}
+	mountstest.RunWriter(t, d, mounts.Mount{Kind: mounts.KindAzBlob, Source: "azblob://" + azuriteAccount + "/" + name + "/boards", Mode: mounts.ModeLive}, key)
 }
 
 // A container with public access reads with no credentials, and one without refuses them. The

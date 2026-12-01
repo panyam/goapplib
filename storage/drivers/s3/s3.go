@@ -14,6 +14,7 @@
 package s3
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -288,3 +289,68 @@ func (b *s3Bucket) err(what string, err error, pinned bool) error {
 	}
 	return fmt.Errorf("%w: %s: %v", mounts.ErrUnavailable, where, err)
 }
+
+// HeadObject returns key's object as it is now.
+func (b *s3Bucket) HeadObject(ctx context.Context, key string) (bucket.Object, error) {
+	out, err := b.c.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &b.name, Key: &key})
+	if err != nil {
+		return bucket.Object{}, b.err(key, err, false)
+	}
+	o := bucket.Object{Key: key, ETag: aws.ToString(out.ETag), Size: aws.ToInt64(out.ContentLength)}
+	if id := aws.ToString(out.VersionId); id != "" && id != "null" {
+		o.Version = id
+	}
+	return o, nil
+}
+
+// PutObject writes data to key with S3's conditional writes: If-None-Match "*" for a key that must
+// not exist yet, and If-Match for a key's current ETag (agni issue 2005).
+func (b *s3Bucket) PutObject(ctx context.Context, key string, data []byte, ifMatch string) (bucket.Object, error) {
+	in := &s3.PutObjectInput{Bucket: &b.name, Key: &key, Body: bytes.NewReader(data), ContentLength: aws.Int64(int64(len(data)))}
+	switch ifMatch {
+	case "":
+		in.IfNoneMatch = aws.String("*")
+	case string(mounts.AnyVersion):
+	default:
+		in.IfMatch = aws.String(ifMatch)
+	}
+	out, err := b.c.PutObject(ctx, in)
+	if err != nil {
+		return bucket.Object{}, b.writeErr(key, err)
+	}
+	o := bucket.Object{Key: key, ETag: aws.ToString(out.ETag), Size: int64(len(data))}
+	if id := aws.ToString(out.VersionId); id != "" && id != "null" {
+		o.Version = id
+	}
+	return o, nil
+}
+
+// DeleteObject removes key, with If-Match on its ETag unless ifMatch is "*". S3 answers a delete of
+// a missing key with success, so an unconditional delete looks first, to return mounts.ErrNotFound
+// as bucket.Writable asks.
+func (b *s3Bucket) DeleteObject(ctx context.Context, key string, ifMatch string) error {
+	in := &s3.DeleteObjectInput{Bucket: &b.name, Key: &key}
+	if ifMatch == string(mounts.AnyVersion) {
+		if _, err := b.HeadObject(ctx, key); err != nil {
+			return err
+		}
+	} else {
+		in.IfMatch = aws.String(ifMatch)
+	}
+	if _, err := b.c.DeleteObject(ctx, in); err != nil {
+		return b.writeErr(key, err)
+	}
+	return nil
+}
+
+// writeErr is err for a write, where a failed precondition means the key exists or changed rather
+// than a snapshot's contents going away.
+func (b *s3Bucket) writeErr(key string, err error) error {
+	err = b.err(key, err, false)
+	if errors.Is(err, mounts.ErrConflict) {
+		return fmt.Errorf("%w: s3://%s/%s exists or changed since its version was read", mounts.ErrConflict, b.name, key)
+	}
+	return err
+}
+
+var _ bucket.Writable = (*s3Bucket)(nil)

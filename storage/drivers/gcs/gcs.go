@@ -178,8 +178,72 @@ func (g *gcsBucket) err(what string, err error, pinned bool) error {
 			return fmt.Errorf("%w: %s: the snapshot's generation is gone", mounts.ErrConflict, where)
 		}
 		return fmt.Errorf("%w: %s", mounts.ErrNotFound, where)
+	case code == http.StatusPreconditionFailed:
+		return fmt.Errorf("%w: %s exists or changed since its version was read", mounts.ErrConflict, where)
 	case code == http.StatusForbidden || code == http.StatusUnauthorized:
 		return fmt.Errorf("%w: %s: %v", mounts.ErrPermissionDenied, where, err)
 	}
 	return fmt.Errorf("%w: %s: %v", mounts.ErrUnavailable, where, err)
 }
+
+// HeadObject returns key's object as it is now.
+func (g *gcsBucket) HeadObject(ctx context.Context, key string) (bucket.Object, error) {
+	a, err := g.b.Object(key).Attrs(ctx)
+	if err != nil {
+		return bucket.Object{}, g.err(key, err, false)
+	}
+	return object(a), nil
+}
+
+// conditioned guards a write to key by ifMatch, as bucket.Writable describes, with GCS's generation
+// preconditions (agni issue 2005). An ETag names no generation, so for one it reads the object's
+// attributes, compares the ETag, and holds the write to the generation it read. A change between the
+// read and the write then fails the write rather than being overwritten.
+func (g *gcsBucket) conditioned(ctx context.Context, key, ifMatch string) (*storage.ObjectHandle, error) {
+	obj := g.b.Object(key)
+	switch ifMatch {
+	case "":
+		return obj.If(storage.Conditions{DoesNotExist: true}), nil
+	case string(mounts.AnyVersion):
+		return obj, nil
+	}
+	a, err := obj.Attrs(ctx)
+	if err != nil {
+		return nil, g.err(key, err, false)
+	}
+	if a.Etag != ifMatch {
+		return nil, fmt.Errorf("%w: gs://%s/%s changed since its version was read", mounts.ErrConflict, g.name, key)
+	}
+	return obj.If(storage.Conditions{GenerationMatch: a.Generation}), nil
+}
+
+// PutObject writes data to key, guarded by ifMatch.
+func (g *gcsBucket) PutObject(ctx context.Context, key string, data []byte, ifMatch string) (bucket.Object, error) {
+	obj, err := g.conditioned(ctx, key, ifMatch)
+	if err != nil {
+		return bucket.Object{}, err
+	}
+	w := obj.NewWriter(ctx)
+	if _, err := w.Write(data); err != nil {
+		_ = w.Close()
+		return bucket.Object{}, g.err(key, err, false)
+	}
+	if err := w.Close(); err != nil {
+		return bucket.Object{}, g.err(key, err, false)
+	}
+	return object(w.Attrs()), nil
+}
+
+// DeleteObject removes key, guarded by ifMatch.
+func (g *gcsBucket) DeleteObject(ctx context.Context, key string, ifMatch string) error {
+	obj, err := g.conditioned(ctx, key, ifMatch)
+	if err != nil {
+		return err
+	}
+	if err := obj.Delete(ctx); err != nil {
+		return g.err(key, err, false)
+	}
+	return nil
+}
+
+var _ bucket.Writable = (*gcsBucket)(nil)
