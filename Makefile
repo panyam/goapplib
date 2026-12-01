@@ -41,6 +41,17 @@ vulncheck: ## Scan the root module and each published nested module for known vu
 test-datastore: ## Run the Datastore backend tests against a local emulator (CI skips them)
 	scripts/test-datastore.sh
 
+# The azblob driver's tests skip without an Azurite to run against. This target starts one in
+# Docker, runs them, and stops it. --skipApiVersionCheck lets a newer SDK talk to it.
+AZURITE_PORT ?= 10000
+test-azurite: ## Run the azblob driver's tests against Azurite in Docker
+	docker rm -f goapplib-azurite >/dev/null 2>&1 || true
+	docker run -d --rm --name goapplib-azurite -p $(AZURITE_PORT):10000 mcr.microsoft.com/azure-storage/azurite \
+		azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --loose >/dev/null
+	until curl -s -o /dev/null http://127.0.0.1:$(AZURITE_PORT)/; do sleep 1; done
+	cd storage/drivers/azblob && AZURITE_BLOB_URL='http://127.0.0.1:$(AZURITE_PORT)/{account}' go test -count=1 ./...; \
+		status=$$?; docker rm -f goapplib-azurite >/dev/null; exit $$status
+
 # The timeout matters: a wasmhost export that blocks the event loop hangs rather than failing. The
 # test binary runs under an empty environment because wasm_exec_node.js copies the environment into
 # the wasm's memory and refuses one over its limit ("total length of command line and environment

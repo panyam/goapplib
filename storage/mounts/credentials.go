@@ -27,6 +27,12 @@ type Credentials interface {
 // BearerCredentials signs each request with a token from Source, as "Authorization: Bearer".
 type BearerCredentials struct {
 	Source oauth2.TokenSource
+
+	// For, when set, returns a token source for another resource of the same identity provider,
+	// such as "https://storage.azure.com" beside Microsoft Graph. An Entra ID connection sets it, so
+	// one workload identity reads both a SharePoint drive and a Blob container. Nil means Source is
+	// the only audience these credentials sign for.
+	For func(resource string) (oauth2.TokenSource, error)
 }
 
 // CredentialKind returns "bearer".
@@ -54,6 +60,28 @@ func TokenSourceOf(c Credentials) (oauth2.TokenSource, error) {
 	default:
 		return nil, fmt.Errorf("%w: %s credentials can't sign a bearer-token request", ErrInvalidArgument, c.CredentialKind())
 	}
+}
+
+// TokenSourceFor returns a token source for resource from bearer credentials. Credentials with For
+// set mint one for that resource. Without it, Source is returned as it is, for a token that was
+// issued for the resource already. Nil credentials return a nil source and no error. Any other kind
+// returns ErrInvalidArgument.
+func TokenSourceFor(c Credentials, resource string) (oauth2.TokenSource, error) {
+	var b BearerCredentials
+	switch c := c.(type) {
+	case nil:
+		return nil, nil
+	case BearerCredentials:
+		b = c
+	case *BearerCredentials:
+		b = *c
+	default:
+		return nil, fmt.Errorf("%w: %s credentials can't sign a bearer-token request", ErrInvalidArgument, c.CredentialKind())
+	}
+	if b.For == nil {
+		return b.Source, nil
+	}
+	return b.For(resource)
 }
 
 // BearerToken returns the access token c gives, or "" for nil credentials. It is

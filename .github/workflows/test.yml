@@ -157,6 +157,19 @@ jobs:
           path: exercise/tour/dist/screenshots/
           if-no-files-found: warn
 
+  # The azblob driver against Azurite, the Blob Storage emulator, in Docker.
+  azurite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: storage/drivers/azblob/go.mod
+
+      - name: Run the azblob tests against Azurite
+        run: make test-azurite
+
   # Mission #150's exercise: the notes example app over a folder mount and a GitHub mount, against a
   # fake GitHub. Go only, so no Chromium.
   exercise-storage:

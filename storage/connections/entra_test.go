@@ -313,3 +313,63 @@ func writeFile(t *testing.T, err error) {
 		t.Fatal(err)
 	}
 }
+
+// One Entra connection signs for another Azure resource through BearerCredentials.For, so a
+// workload identity reads a Blob container as well as a SharePoint drive (goapplib for agni issue
+// 1910). Its Graph token is unchanged, and a resource's token is reused like Graph's.
+func TestEntraSignsForAnotherResource(t *testing.T) {
+	const storage = "https://storage.azure.com"
+	ent, store, svc := entraFixture(t)
+	const sa = "system:serviceaccount:agni:web"
+	ent.AddFederatedApp(tenant, clientID, sa)
+	ent.AddManagedIdentity("user-assigned-id")
+	tokenFile := filepath.Join(t.TempDir(), "azure-identity-token")
+	writeFile(t, os.WriteFile(tokenFile, []byte(ent.FederatedToken(sa, time.Now().Add(time.Hour))+"\n"), 0o600))
+	putConn(t, store, connections.Connection{ID: "wi", Kind: connections.KindEntra, Scope: connections.ScopeServer, BaseURL: ent.URL,
+		TenantID: tenant, ClientID: clientID, EntraAuth: connections.EntraWorkloadIdentity, KeyRef: "file:" + tokenFile})
+	putConn(t, store, connections.Connection{ID: "mi", Kind: connections.KindEntra, Scope: connections.ScopeServer,
+		ClientID: "user-assigned-id", EntraAuth: connections.EntraManagedIdentity})
+
+	for _, tc := range []struct{ id, want string }{{"wi", storage + "/.default"}, {"mi", storage}} {
+		creds, err := svc.Credentials(context.Background(), "", tc.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := len(ent.Requests())
+		for range 2 {
+			ts, err := mounts.TokenSourceFor(creds, storage)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tok, err := ts.Token()
+			if err != nil || !ent.ValidToken(tok.AccessToken) {
+				t.Fatalf("%s: the storage token is %v, %v", tc.id, tok, err)
+			}
+		}
+		reqs := ent.Requests()[before:]
+		if len(reqs) != 1 || reqs[0].Scope != tc.want {
+			t.Errorf("%s: two storage tokens made requests %+v; want one, for %q", tc.id, reqs, tc.want)
+		}
+		if tok := entraToken(t, svc, context.Background(), "", tc.id); !ent.ValidToken(tok) {
+			t.Errorf("%s: the Graph token %q wasn't issued by the fake", tc.id, tok)
+		}
+		if last := ent.Requests()[len(ent.Requests())-1]; last.Scope == tc.want {
+			t.Errorf("%s: the Graph token asked for the storage resource", tc.id)
+		}
+	}
+}
+
+// Credentials with no For hand back their own source for any resource, since the token was issued
+// for it already. Nil credentials give no source, and another kind is refused.
+func TestTokenSourceForWithoutAResourceMinter(t *testing.T) {
+	ts := oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "t"})
+	if got, err := mounts.TokenSourceFor(mounts.Bearer(ts), "https://storage.azure.com"); err != nil || got != ts {
+		t.Errorf("TokenSourceFor(Bearer) = %v, %v; want the source itself", got, err)
+	}
+	if got, err := mounts.TokenSourceFor(nil, "x"); got != nil || err != nil {
+		t.Errorf("TokenSourceFor(nil) = %v, %v; want none", got, err)
+	}
+	if _, err := mounts.TokenSourceFor(mounts.AWSCredentials{}, "x"); !errors.Is(err, mounts.ErrInvalidArgument) {
+		t.Errorf("TokenSourceFor(aws) = %v; want ErrInvalidArgument", err)
+	}
+}

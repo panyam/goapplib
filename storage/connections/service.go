@@ -75,6 +75,12 @@ type entry struct {
 	ts    oauth2.TokenSource
 	users *outbound.UserTokens
 
+	// entra is a KindEntra connection's source, which mints tokens for another resource through
+	// mounts.BearerCredentials.For. byResource keeps one reusing source per resource.
+	entra      *entraSource
+	resourceMu sync.Mutex
+	byResource map[string]oauth2.TokenSource
+
 	// sealedVer is the version of the sealed secret the source was built from, for a Sealed
 	// connection. A save after it rebuilds the source.
 	sealedVer int64
@@ -183,7 +189,28 @@ func (s *Service) Credentials(ctx context.Context, owner, id string) (mounts.Cre
 	if c.Status != StatusOK {
 		e.failed.Store(true)
 	}
-	return mounts.Bearer(&statusSource{svc: s, owner: owner, id: id, e: e}), nil
+	creds := mounts.BearerCredentials{Source: &statusSource{svc: s, owner: owner, id: id, e: e}}
+	if e.entra != nil {
+		creds.For = func(resource string) (oauth2.TokenSource, error) {
+			return &statusSource{svc: s, owner: owner, id: id, e: e, ts: e.forResource(resource)}, nil
+		}
+	}
+	return creds, nil
+}
+
+// forResource is the reusing token source for resource, made once per entry.
+func (e *entry) forResource(resource string) oauth2.TokenSource {
+	e.resourceMu.Lock()
+	defer e.resourceMu.Unlock()
+	if ts, ok := e.byResource[resource]; ok {
+		return ts
+	}
+	if e.byResource == nil {
+		e.byResource = map[string]oauth2.TokenSource{}
+	}
+	ts := oauth2.ReuseTokenSource(nil, e.entra.forResource(resource))
+	e.byResource[resource] = ts
+	return ts
 }
 
 // SaveUserToken keeps tok as the token of owner's KindGitHubUser or KindEntraUser connection id,
@@ -352,11 +379,11 @@ func (s *Service) entry(ctx context.Context, c Connection) (*entry, error) {
 	case KindAWS:
 		// Credentials builds an AWS connection's value on each call, from the record.
 	case KindEntra:
-		ts, err := s.entraTokenSource(c, secret)
+		es, err := s.entraSourceOf(c, secret)
 		if err != nil {
 			return nil, err
 		}
-		e.ts = ts
+		e.entra, e.ts = es, oauth2.ReuseTokenSource(nil, es)
 	case KindEntraUser:
 		if s.users == nil {
 			return nil, fmt.Errorf("%w: %q needs WithUserTokens", ErrNotConfigured, c.ID)
@@ -421,10 +448,16 @@ type statusSource struct {
 	svc       *Service
 	owner, id string
 	e         *entry
+	// ts, when set, is the source to read in place of e.ts, for a token for another resource.
+	ts oauth2.TokenSource
 }
 
 func (t *statusSource) Token() (*oauth2.Token, error) {
-	tok, err := t.e.ts.Token()
+	ts := t.ts
+	if ts == nil {
+		ts = t.e.ts
+	}
+	tok, err := ts.Token()
 	status, msg := StatusOK, ""
 	if err != nil {
 		status, msg = StatusFailed, err.Error()

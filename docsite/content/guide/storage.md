@@ -77,6 +77,12 @@ reg.Create(ctx, mounts.Mount{Name: "jetson", Kind: mounts.KindS3,
 
 A bucket has no commit to pin, so a snapshot pins each object instead. It records each object's version id where the bucket keeps versions, or its ETag where it doesn't. With versions on, the snapshot keeps reading the old bytes after someone overwrites an object. With them off, it can't, so reading a changed object fails with `mounts.ErrConflict` and names the path, and never serves the new bytes as the old ones. A live mount reads each object's latest version.
 
+## Azure Blob Storage
+
+The azblob driver, `storage/drivers/azblob`, mounts a prefix in a Blob Storage container. A source names the storage account, the container and the prefix, such as `azblob://acct/designs/boards/jetson`. It signs with an `entra` connection, and a workload or managed identity works as well as a client secret: the connection mints a token for `https://storage.azure.com` beside its Graph token, so the only grant is an Azure RBAC role on the container. `azblob.SharedKey` signs with an account key, as Azurite needs, and no credentials read a container with public access. `azblob.WithEndpoint("http://127.0.0.1:10000/{account}")` points it at Azurite, and a sovereign cloud's suffix works the same way.
+
+A snapshot pins each blob's version id where the account keeps versions, and its ETag where it doesn't, as a bucket does. A live mount can also be written through `mounts.Writer`, each write guarded by the blob's ETag, so an app can publish files into a container rather than give people Azure roles on it.
+
 ## SharePoint and OneDrive
 
 The msgraph driver, `storage/drivers/msgraph`, mounts a folder in a SharePoint document library or a OneDrive through Microsoft Graph. A source names the drive and the folder, such as `msgraph://sites/<site-id>/drives/<drive-id>/root/Boards`, or `msgraph://me/drive/root/Boards` for the signed-in person's OneDrive. It signs with an `entra` or `entra-user` connection. A snapshot pins each file and reads the pinned version from the file's version history after the file changes. A library that keeps no history fails the read with `mounts.ErrConflict`, as an unversioned bucket does.
@@ -88,6 +94,7 @@ An app that follows a branch or a prefix can poll `ResolveAt`, and a new version
 - GitHub sends a webhook. `github.ParsePush` checks its signature and returns a `mounts.Change`.
 - S3 sends object events to SQS or SNS. `s3.ParseEvent` reads an SQS message, and `s3.SNSVerifier.ParseSNS` checks an SNS push's signature first.
 - GCS sends object events through a Pub/Sub push. `gcs.ParsePush` checks the push's OIDC token first.
+- Blob Storage sends `BlobCreated` and `BlobDeleted` through an Event Grid subscription to a webhook. `azblob.ParseEventGrid` reads a delivery, and `azblob.ValidationResponse` and `azblob.ValidateOptions` answer the subscription's handshakes. Event Grid can't sign a delivery, so the app checks a secret in the endpoint URL first.
 - Graph sends change notifications to a subscription. `msgraph.ParseNotification` reads one, and `Delta` lists what changed since the app's last token.
 
 Each gives a `mounts.Change`. `Registry.Following` turns it into the mounts to check, and a bucket change for one object finds every mount whose prefix holds it. The app then calls `ResolveAt` on each mount, as it would after a poll.
@@ -100,7 +107,7 @@ The notes app keeps snapshot files in `blobs.NewDir`, on the server's disk. A se
 blobStore, err := s3blobs.New(ctx, "s3://acme-notes/blobs", creds)
 ```
 
-`gcsblobs.New` does the same for `gs://`. Each blob is stored under its SHA-256, in the layout `blobs.Dir` uses, so an existing folder copies into a bucket as it is. A bucket can't make hard links, so a snapshot over a bucket store has no host path. [Blobs](../../reference/blobs/) covers how `Put` and the sweep work on a bucket.
+`gcsblobs.New` does the same for `gs://`, and `azblobblobs.New` for `azblob://<account>/<container>/<prefix>`. Each blob is stored under its SHA-256, in the layout `blobs.Dir` uses, so an existing folder copies into a bucket as it is. A bucket can't make hard links, so a snapshot over a bucket store has no host path. [Blobs](../../reference/blobs/) covers how `Put` and the sweep work on a bucket.
 
 ## Connections and secrets
 

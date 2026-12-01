@@ -94,9 +94,17 @@ func entraEndpoint(c Connection) oauth2.Endpoint {
 // them at. c must be a KindEntraUser connection.
 func EntraEndpoint(c Connection) oauth2.Endpoint { return entraEndpoint(c) }
 
-// entraTokenSource builds a KindEntra connection's token source. Secrets are read once here, and
-// the service rebuilds the source when the record's sign-in fields change.
-func (s *Service) entraTokenSource(c Connection, secret func(field, ref string) (string, error)) (oauth2.TokenSource, error) {
+// forResource returns es signing for resource rather than Graph, sharing its sign-in material.
+func (e *entraSource) forResource(resource string) *entraSource {
+	cp := *e
+	cp.resource = resource
+	return &cp
+}
+
+// entraSourceOf builds a KindEntra connection's token source, signing for Graph. Secrets are read
+// once here, and the service rebuilds the source when the record's sign-in fields change. The
+// caller wraps it in oauth2.ReuseTokenSource.
+func (s *Service) entraSourceOf(c Connection, secret func(field, ref string) (string, error)) (*entraSource, error) {
 	es := &entraSource{c: c, client: s.client}
 	switch c.EntraAuth {
 	case EntraSecret:
@@ -134,7 +142,7 @@ func (s *Service) entraTokenSource(c Connection, secret func(field, ref string) 
 	default:
 		return nil, fmt.Errorf("%w: unknown entra_auth %q", ErrInvalid, c.EntraAuth)
 	}
-	return oauth2.ReuseTokenSource(nil, es), nil
+	return es, nil
 }
 
 func resolve(c Connection, field, ref string) (string, error) {
@@ -192,6 +200,10 @@ type entraSource struct {
 	c      Connection
 	client *http.Client
 
+	// resource is the API the tokens are for, such as "https://storage.azure.com". Empty is
+	// Microsoft Graph.
+	resource string
+
 	secret string
 	key    crypto.Signer
 	x5t    string
@@ -216,10 +228,14 @@ func (e *entraSource) Token() (*oauth2.Token, error) {
 	if e.miURL != "" {
 		return e.managedIdentity()
 	}
+	scope := GraphScope
+	if e.resource != "" {
+		scope = strings.TrimSuffix(e.resource, "/") + "/.default"
+	}
 	form := url.Values{
 		"grant_type": {"client_credentials"},
 		"client_id":  {e.c.ClientID},
-		"scope":      {GraphScope},
+		"scope":      {scope},
 	}
 	tokenURL := entraTokenURL(e.c)
 	switch {
@@ -271,11 +287,16 @@ func (e *entraSource) assertion(aud string) (string, error) {
 	return tok.SignedString(e.key)
 }
 
-// managedIdentity asks the host's identity endpoint for a Graph token. IMDS answers only a
+// managedIdentity asks the host's identity endpoint for a token for the source's resource, Graph
+// by default. IMDS answers only a
 // request with "Metadata: true", which a forwarded browser request can't carry. An App Service
 // identity endpoint wants its secret header and a newer api-version instead.
 func (e *entraSource) managedIdentity() (*oauth2.Token, error) {
-	q := url.Values{"api-version": {"2018-02-01"}, "resource": {GraphResource}}
+	resource := GraphResource
+	if e.resource != "" {
+		resource = e.resource
+	}
+	q := url.Values{"api-version": {"2018-02-01"}, "resource": {resource}}
 	if e.idHeader != "" {
 		q.Set("api-version", "2019-08-01")
 	}

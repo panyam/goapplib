@@ -20,6 +20,7 @@ storage/                  module github.com/panyam/goapplib/storage
   drivers/s3/             its own module: S3 mounts, s3blobs, and S3 event parsing
   drivers/gcs/            its own module: GCS mounts, gcsblobs, and Pub/Sub push parsing
   drivers/msgraph/        its own module: SharePoint and OneDrive mounts over Microsoft Graph
+  drivers/azblob/         its own module: Azure Blob Storage mounts, azblobblobs, and Event Grid parsing
 ```
 
 [Mounts](../mounts/), [Connections](../connections/) and [Blobs](../blobs/) have the design of each package, and say which parts are built so far.
