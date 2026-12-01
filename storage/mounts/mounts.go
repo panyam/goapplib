@@ -32,6 +32,10 @@ const (
 	// Microsoft Graph, such as "msgraph://sites/<site>/drives/<drive>/root/Boards" or
 	// "msgraph://me/drive/root/Boards". The driver is in the storage/drivers/msgraph module.
 	KindMSGraph Kind = "msgraph"
+
+	// KindAzBlob is a prefix in an Azure Blob Storage container, "azblob://<account>/<container>/<prefix>".
+	// The driver is in the storage/drivers/azblob module.
+	KindAzBlob Kind = "azblob"
 )
 
 // Mode says whether a mount's files can change after it is made.

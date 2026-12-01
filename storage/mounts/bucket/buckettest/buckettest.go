@@ -167,3 +167,69 @@ func (missing) ListDir(context.Context, string) ([]bucket.Object, []string, erro
 func (missing) Get(context.Context, string, *bucket.Object) (io.ReadCloser, int64, error) {
 	return nil, 0, fmt.Errorf("%w: no such bucket", mounts.ErrNotFound)
 }
+
+// etagNow is key's current ETag, or "" when it doesn't exist. The caller holds b.mu.
+func (b *Bucket) etagNow(key string) string {
+	vs, ok := b.objs[key]
+	if !ok || len(vs) == 0 {
+		return ""
+	}
+	return vs[len(vs)-1].etag
+}
+
+// matches checks ifMatch against key's current ETag, as bucket.Writable describes. The caller holds
+// b.mu.
+func (b *Bucket) matches(key, ifMatch string, mustExist bool) error {
+	now := b.etagNow(key)
+	switch {
+	case ifMatch == "*":
+		if mustExist && now == "" {
+			return fmt.Errorf("%w: %s", mounts.ErrNotFound, key)
+		}
+	case ifMatch == "":
+		if now != "" {
+			return fmt.Errorf("%w: %s exists", mounts.ErrConflict, key)
+		}
+	case now == "":
+		return fmt.Errorf("%w: %s", mounts.ErrNotFound, key)
+	case now != ifMatch:
+		return fmt.Errorf("%w: %s changed", mounts.ErrConflict, key)
+	}
+	return nil
+}
+
+// HeadObject implements bucket.Writable.
+func (b *Bucket) HeadObject(_ context.Context, key string) (bucket.Object, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	vs, ok := b.objs[key]
+	if !ok || len(vs) == 0 {
+		return bucket.Object{}, fmt.Errorf("%w: %s", mounts.ErrNotFound, key)
+	}
+	return object(key, vs[len(vs)-1]), nil
+}
+
+// PutObject implements bucket.Writable.
+func (b *Bucket) PutObject(_ context.Context, key string, data []byte, ifMatch string) (bucket.Object, error) {
+	b.mu.Lock()
+	err := b.matches(key, ifMatch, false)
+	b.mu.Unlock()
+	if err != nil {
+		return bucket.Object{}, err
+	}
+	b.Put(key, data)
+	return b.HeadObject(context.Background(), key)
+}
+
+// DeleteObject implements bucket.Writable.
+func (b *Bucket) DeleteObject(_ context.Context, key string, ifMatch string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err := b.matches(key, ifMatch, true); err != nil {
+		return err
+	}
+	delete(b.objs, key)
+	return nil
+}
+
+var _ bucket.Writable = (*Bucket)(nil)
