@@ -64,7 +64,7 @@ exercise-wasmhost: ## Mission #33 exercise: a toy Connect service as wasm in a W
 	cd $(EXERCISE) && pnpm install --frozen-lockfile
 	mkdir -p $(EXERCISE)/dist
 	GOOS=js GOARCH=wasm go build -buildvcs=false -o $(EXERCISE)/dist/files.wasm ./$(EXERCISE)/wasm
-	cp "$(GOROOT_WASM)/wasm_exec.js" $(EXERCISE)/web/index.html $(EXERCISE)/dist/
+	cp -f "$(GOROOT_WASM)/wasm_exec.js" $(EXERCISE)/web/index.html $(EXERCISE)/dist/
 	cd $(EXERCISE) && pnpm exec esbuild web/main.ts --bundle --format=esm --outfile=dist/main.js --log-level=warning
 	cd $(EXERCISE) && pnpm exec esbuild ../../tsappkit/src/wasmhost/worker.ts --bundle --format=iife --outfile=dist/worker.js --log-level=warning
 	cd $(EXERCISE) && node run.mjs
@@ -92,7 +92,7 @@ exercise-worker-state: ## Mission #74 exercise: a stateful service in a Web Work
 	cd $(WORKERSTATE) && pnpm install --frozen-lockfile
 	mkdir -p $(WORKERSTATE)/dist
 	GOOS=js GOARCH=wasm go build -buildvcs=false -o $(WORKERSTATE)/dist/state.wasm ./$(WORKERSTATE)/wasm
-	cp "$(GOROOT_WASM)/wasm_exec.js" $(WORKERSTATE)/web/index.html $(WORKERSTATE)/dist/
+	cp -f "$(GOROOT_WASM)/wasm_exec.js" $(WORKERSTATE)/web/index.html $(WORKERSTATE)/dist/
 	cd $(WORKERSTATE) && pnpm exec esbuild web/main.ts --bundle --format=esm --outfile=dist/main.js --log-level=warning
 	cd $(WORKERSTATE) && pnpm exec esbuild ../../tsappkit/src/wasmhost/worker.ts --bundle --format=iife --outfile=dist/worker.js --log-level=warning
 	cd $(WORKERSTATE) && node run.mjs

@@ -63,3 +63,10 @@ export type HostReply =
 
 /** Sent once when the wasm has loaded (or failed to), and again if the Go program exits. */
 export type HostStatus = { ready: true } | { ready: false; error: string } | { exited: string };
+
+/**
+ * The page's first message to a worker started with ?module=1: the compiled wasm, which the worker
+ * instantiates instead of fetching a URL. It carries no id and gets no reply; the worker's
+ * HostStatus says how it went.
+ */
+export type HostInit = { kind: "module"; module: WebAssembly.Module };

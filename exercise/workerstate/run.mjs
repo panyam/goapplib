@@ -53,6 +53,9 @@ async function drive(url) {
     const errors = [];
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
     page.on("pageerror", (e) => errors.push(e.message));
+    // Requests for the wasm from the page or any of its workers, per load (goapplib issue 269).
+    const wasmFetches = [];
+    page.context().on("request", (r) => r.url().endsWith(".wasm") && wasmFetches.push(r.url()));
     const workers = [];
     page.on("worker", (w) => {
       const seen = { closed: false };
@@ -65,9 +68,11 @@ async function drive(url) {
     // A terminated worker's close event can land just after the page says it's done.
     for (let i = 0; i < 20 && workers.filter((w) => w.closed).length < 3; i++) await page.waitForTimeout(100);
     const firstWorkers = workers.map((w) => ({ ...w }));
+    const firstWasmFetches = wasmFetches.length;
     await page.screenshot({ path: shots + "1-first-load.png" });
     const again = await load(page, () => page.reload());
     await page.screenshot({ path: shots + "2-after-reload.png" });
+    const againWasmFetches = wasmFetches.length - firstWasmFetches;
 
     const mb = (b) => `${(b / 1024 / 1024).toFixed(1)} MB`;
     const result = first.ingest?.resultBytes ?? 0;
@@ -94,6 +99,12 @@ async function drive(url) {
         firstWorkers.length === 5 &&
         firstWorkers.filter((w) => w.closed).length === 3,
       `throwaway worker: ingestCount ${first.job?.ingestCount}, restored ${first.job?.restored}; serving worker: restored ${first.ingest?.restored}, ingestCount ${first.ingest?.ingestCount}; ${firstWorkers.length} workers started on the first load and ${firstWorkers.filter((w) => w.closed).length} ended (want 5 and 3: serving (ended past its memory limit), throwaway (ended), jobs lane (ended by the abort), and the two replacements)`,
+    );
+
+    check(
+      "one-compile-per-page",
+      firstWasmFetches === 1 && againWasmFetches === 1,
+      `the wasm was fetched ${firstWasmFetches} times on the first load, across ${firstWorkers.length} workers, and ${againWasmFetches} times after the reload; want once per load, compiled on the page and shared by every worker`,
     );
 
     const growth = first.memAfter - first.memBefore;

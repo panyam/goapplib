@@ -35,14 +35,28 @@ It's a cache, not a datastore. Anything in it has to be rebuildable from its inp
 
 `Get` and `Put` wait on the browser, so call them from a handler (which runs on its own goroutine and is allowed to wait), never from inside a `js.FuncOf` callback.
 
+## One compile for every worker
+
+The sections below start several workers from one page: two lanes, their replacements, and throwaway workers. Given a URL in `wasm`, each worker fetches the wasm and compiles it on its own. agni's 53 MB build takes about a second to compile, so a page with two lanes paid that twice on every visit.
+
+`compileWasm(url)` fetches and compiles the wasm once on the page. Pass its promise as `wasm`, and each worker gets the compiled module and only instantiates it:
+
+```ts
+import { compileWasm } from "@panyam/tsappkit/wasmhost";
+
+const opts = { worker: "worker.js", wasm: compileWasm("app.wasm"), exec: "wasm_exec.js", ns: "state" };
+```
+
+Every `startWorker`, `startLane` and `oneShotFetch` built on `opts` then shares that compile. A lane that replaces its worker after an abort skips the compile too. In goapplib's worker-state exercise, the jobs lane answers again 25 ms after an abort, down from 269 ms. Posting a module to a worker shares the compiled code rather than copying it.
+
 ## A throwaway worker for a big peak
 
 A worker that has needed 64 MB once holds 64 MB until it ends, even if all it kept is 4 MB, because wasm linear memory only grows. The way to give memory back is to end the worker. `oneShotFetch(opts)` is a fetch that starts a fresh worker for each request and terminates it once the response is in:
 
 ```ts
-import { oneShotFetch, startLane } from "@panyam/tsappkit/wasmhost";
+import { compileWasm, oneShotFetch, startLane } from "@panyam/tsappkit/wasmhost";
 
-const opts = { worker: "worker.js", wasm: "app.wasm", exec: "wasm_exec.js", ns: "state" };
+const opts = { worker: "worker.js", wasm: compileWasm("app.wasm"), exec: "wasm_exec.js", ns: "state" };
 // body is the JSON inputs, and serve is the long-lived worker's lane (see the next section).
 // The ingest runs in a worker of its own, which Puts the result in the cache and ends.
 await (await oneShotFetch(opts)(location.origin + "/open", { method: "POST", body })).json();
@@ -52,7 +66,7 @@ await (await serve.fetch(location.origin + "/open", { method: "POST", body })).j
 
 Every worker for the same `ns` sees the same `BrowserCache`, and that shared cache makes the handoff work. The first step of the demo does exactly this, and it checks that the serving worker ends up holding well under the 64 MB peak.
 
-Each call pays for a worker start and a wasm instantiate, a few hundred ms, so it's for jobs that take seconds, not for every request. The worker ends when the response body has been read to the end, failed or been cancelled, so read or cancel the body, or the worker stays up.
+Each call pays for a worker start and a wasm instantiate, a few hundred ms, plus a fetch and compile when `wasm` is a URL, so it's for jobs that take seconds, not for every request. The worker ends when the response body has been read to the end, failed or been cancelled, so read or cancel the body, or the worker stays up.
 
 ## Lanes for long jobs
 

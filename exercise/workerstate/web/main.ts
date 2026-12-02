@@ -5,7 +5,7 @@
 // worker restores; then it runs three long jobs (one with a quick query beside it, one read as a stream, one
 // aborted). After a reload, /open should restore, which run.mjs tells from a rebuild by the ingest
 // count.
-import { oneShotFetch, startLane, workerMemory, workerStats, type WorkerStats } from "../../../tsappkit/src/wasmhost";
+import { compileWasm, oneShotFetch, startLane, workerMemory, workerStats, type WorkerStats } from "../../../tsappkit/src/wasmhost";
 
 const INGEST = { peakMB: 256, resultMB: 32 };
 const JOB_MS = 2000;
@@ -24,7 +24,9 @@ function log(line: string) {
 
 async function run() {
   const t0 = performance.now();
-  const opts = { worker: "worker.js", wasm: "state.wasm", exec: "wasm_exec.js", ns: "state" };
+  // The page compiles the wasm once, and every worker below (both lanes, their replacements and
+  // the throwaway) instantiates that module instead of fetching and compiling its own (issue 269).
+  const opts = { worker: "worker.js", wasm: compileWasm("state.wasm"), exec: "wasm_exec.js", ns: "state" };
   // The serving worker is a lane too (issue 79): its warm restores the state from the cache (and
   // never ingests, so a replacement can't pull in the ingest's peak), and past 96 MB of wasm memory
   // the lane swaps it for a fresh, warmed worker once it's idle, provided its live Go heap is under
