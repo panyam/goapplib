@@ -14,7 +14,9 @@ USAGE WITH NAMESPACES:
 CUSTOMIZABLE BLOCKS:
 - HeaderLogo: Logo and app name
 - NavigationTabs: Center navigation links (data-driven or block override)
-- HeaderActions: Right-side action buttons
+- HeaderActions: Right-side action buttons (Login, or Profile and Logout)
+- HeaderDrawerAuth: The mobile drawer's Login, or Profile and Logout links
+  An app without logins overrides both with empty blocks.
 - ExtraHeaderButtons: Additional buttons in drawer
 -->
 
@@ -119,7 +121,8 @@ CUSTOMIZABLE BLOCKS:
             <!-- Navigation Tabs -->
             {{ template "NavigationTabs" . }}
 
-            <!-- User Actions (mobile only) -->
+            <!-- User Actions (mobile only). An app without logins overrides HeaderDrawerAuth with an empty block. -->
+            {{ block "HeaderDrawerAuth" . }}
             <div class="md:hidden flex flex-col space-y-2 pt-2 border-t border-gray-200 dark:border-gray-700">
                 {{ if .Header.IsLoggedIn }}
                 <a href="/profile" class="flex items-center space-x-2 px-4 py-2 rounded-md text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">
@@ -143,6 +146,7 @@ CUSTOMIZABLE BLOCKS:
                 </a>
                 {{ end }}
             </div>
+            {{ end }}
 
             <!-- Page-specific buttons (pages override by defining ExtraHeaderButtons) -->
             {{ block "ExtraHeaderButtons" . }}{{ end }}

@@ -1,0 +1,5 @@
+{{# namespace "H" "Header.html" #}}
+{{ define "NoAuth" }}{{ end }}
+{{# extend "H:Header" "NoAuthHeader" "H:HeaderActions" "NoAuth" #}}
+{{# extend "H:HeaderActionsDrawer" "NoAuthDrawer" "H:HeaderDrawerAuth" "NoAuth" #}}
+{{ define "Page" }}{{ template "NoAuthHeader" .Header }}{{ template "NoAuthDrawer" . }}{{ end }}
