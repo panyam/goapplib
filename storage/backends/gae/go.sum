@@ -44,10 +44,10 @@ github.com/googleapis/gax-go/v2 v2.17.0 h1:RksgfBpxqff0EZkDWYuz9q/uWsTVz+kf43LsZ
 github.com/googleapis/gax-go/v2 v2.17.0/go.mod h1:mzaqghpQp4JDh3HvADwrat+6M3MOIDp5YKHhb9PAgDY=
 github.com/panyam/goutils v0.1.16 h1:02Wa85kyVEQfcFS5iI4kL9j6LhHqooIydBmH3Sw0gzY=
 github.com/panyam/goutils v0.1.16/go.mod h1:MyqYmsQontfyecNECIJzUIuI2Lpv7b/tkUvomL9XUWE=
-github.com/panyam/oneauth v0.3.26 h1:US9BfsS1LTZofFw1+j1x62Tc1PpogTmXGq6aotQeKMo=
-github.com/panyam/oneauth v0.3.26/go.mod h1:v1uGpgiRH7orRqOWrqpVGdWO+eeeqMWPTk9T9am8Sus=
-github.com/panyam/oneauth/oauth2 v0.3.26 h1:nZlx5EpnFmkP79bb237RAIUwkqaPtLQNYaO+yP5hmT8=
-github.com/panyam/oneauth/oauth2 v0.3.26/go.mod h1:4353EwQxqjHtisy9Q9Zg2yZ7hygx/yZ2SOZDs4/bvA8=
+github.com/panyam/oneauth v0.3.28 h1:biI8F25JF/hbv/YfgleXaclSqTIG9/SUvF2E9ysRvPo=
+github.com/panyam/oneauth v0.3.28/go.mod h1:v1uGpgiRH7orRqOWrqpVGdWO+eeeqMWPTk9T9am8Sus=
+github.com/panyam/oneauth/oauth2 v0.3.28 h1:o63LwE33Yt8g2QI/8+7n+GO2XhqWD0tZ1jxA6X13Mag=
+github.com/panyam/oneauth/oauth2 v0.3.28/go.mod h1:B5LYHHFK3jF4pfn/dWSR55U8pG5dc/6KazcpDLQj7Bw=
 github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 h1:GFCKgmp0tecUJ0sJuv4pzYCqS9+RGSn52M3FUwPs+uo=
 github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10/go.mod h1:t/avpk3KcrXxUnYOhZhMXJlSEyie6gQbtLq5NM3loB8=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
