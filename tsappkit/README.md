@@ -116,7 +116,7 @@ await mountFiles(worker, "docs", { "hello.txt": new TextEncoder().encode("hello"
 const res = await workerFetch(worker)(location.origin + "/read?path=docs/hello.txt");
 ```
 
-The worker script ships prebuilt as `@panyam/tsappkit/wasmhost/worker.js`. Serve it beside your bundle, from the same version as the rest of the package. `addFiles`, `filesFromDrop` and `filesFromFileList` fill the mounts, and `workerMemory` and `workerStats` report the worker's memory and its Go heap. See [Go handlers in a Web Worker](https://panyam.github.io/goapplib/guide/wasmhost/).
+The worker script ships prebuilt as `@panyam/tsappkit/wasmhost/worker.js`. Serve it beside your bundle, from the same version as the rest of the package. A page that starts more than one worker can compile the wasm once with `compileWasm("app.wasm")` and pass that promise as `wasm` to each. `addFiles`, `filesFromDrop` and `filesFromFileList` fill the mounts, and `workerMemory` and `workerStats` report the worker's memory and its Go heap. See [Go handlers in a Web Worker](https://panyam.github.io/goapplib/guide/wasmhost/).
 
 For state that survives a reload, a job with a big memory peak (`oneShotFetch`), or long jobs on a worker of their own that can be aborted, or replaced when it grows (`startLane`), see [State, heavy jobs and long requests](https://panyam.github.io/goapplib/guide/wasmhost-state/).
 

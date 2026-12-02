@@ -2,16 +2,25 @@
 // a Web Worker; workerFetch is a fetch to hand a Connect transport, so the app's generated clients
 // talk to the worker exactly as they would to a server; mountFiles pushes files in before the
 // requests that read them.
-import type { Files, HeapStats, HostChunk, HostReply, HostRequest, HostStatus } from "./protocol";
+import type { Files, HeapStats, HostChunk, HostInit, HostReply, HostRequest, HostStatus } from "./protocol";
 
 export type { Files } from "./protocol";
+
+/** A compiled Go wasm, or a promise of one, as compileWasm returns. */
+export type WasmModule = WebAssembly.Module | Promise<WebAssembly.Module>;
 
 /** Where the worker's pieces are served, and the global name the Go side exports under. */
 export interface StartWorkerOptions {
   /** The built worker script, @panyam/tsappkit/wasmhost/worker.js, as your bundler serves it. */
   worker: string | URL;
-  /** The Go wasm build. */
-  wasm: string | URL;
+  /**
+   * The Go wasm build. A URL means each worker fetches and compiles it on its own. A module
+   * (compileWasm) means the page compiled it once, and each worker only instantiates it. A page
+   * that starts more than one worker (lanes, oneShotFetch) should pass a module, since a big wasm
+   * takes a second or more to compile. Posting a module to a worker shares the compiled code
+   * rather than copying it.
+   */
+  wasm: string | URL | WasmModule;
   /** Go's wasm_exec.js, from `$(go env GOROOT)/lib/wasm`, matching the Go that built the wasm. */
   exec: string | URL;
   /** The ns the Go program passed to wasmhost.Serve. */
@@ -89,17 +98,29 @@ function channel(worker: Worker): Channel {
 /**
  * Starts the worker and resolves with it once the Go program has installed its exports, or rejects
  * with why it couldn't load (and terminates it, since it can't answer anything). Relative URLs
- * resolve against the page, not the worker script.
+ * resolve against the page, not the worker script. When `opts.wasm` is a promise that rejects,
+ * startWorker rejects with its error.
  */
 export function startWorker(opts: StartWorkerOptions): Promise<Worker> {
   const abs = (u: string | URL) => new URL(u, location.href).href;
   const url = new URL(abs(opts.worker));
-  url.searchParams.set("wasm", abs(opts.wasm));
+  const module = typeof opts.wasm === "string" || opts.wasm instanceof URL ? null : opts.wasm;
+  if (module) url.searchParams.set("module", "1");
+  else url.searchParams.set("wasm", abs(opts.wasm as string | URL));
   url.searchParams.set("exec", abs(opts.exec));
   url.searchParams.set("ns", opts.ns);
   const worker = new Worker(url);
   channel(worker);
   return new Promise((resolve, reject) => {
+    if (module) {
+      Promise.resolve(module).then(
+        (m) => worker.postMessage({ kind: "module", module: m } satisfies HostInit),
+        (err: unknown) => {
+          worker.terminate();
+          reject(err instanceof Error ? err : new Error(String(err)));
+        },
+      );
+    }
     const onMessage = (ev: MessageEvent<HostStatus | HostReply>) => {
       const m = ev.data;
       if (!("ready" in m)) return;
@@ -121,6 +142,23 @@ export function startWorker(opts: StartWorkerOptions): Promise<Worker> {
       { once: true },
     );
   });
+}
+
+/**
+ * Fetches and compiles the Go wasm at `url` on the page, for StartWorkerOptions.wasm. Call it once
+ * and hand the same promise to every worker, lane and oneShotFetch the page starts, so the page
+ * fetches and compiles the wasm once. A lane that replaces its worker then only instantiates. It
+ * compiles while the bytes download when the server sends application/wasm, and from the whole
+ * download otherwise. It rejects on a status other than 2xx or on an invalid module. A rejected
+ * promise stays rejected, so every worker started from it fails, a lane's replacements included,
+ * where a URL would have been fetched again. To retry, call compileWasm again and start new lanes.
+ */
+export async function compileWasm(url: string | URL): Promise<WebAssembly.Module> {
+  const res = await fetch(new URL(url, location.href));
+  if (!res.ok) throw new Error(`fetch ${String(url)}: ${res.status}`);
+  return res.headers.get("content-type")?.startsWith("application/wasm")
+    ? WebAssembly.compileStreaming(res)
+    : WebAssembly.compile(await res.arrayBuffer());
 }
 
 // Statuses whose Response must have no body.
@@ -216,7 +254,8 @@ function abortReason(signal: AbortSignal): unknown {
  * (Go's wasmhost.BrowserCache) for the long-lived worker to load. Every worker for the same `ns`
  * sees the same cache.
  *
- * Each call pays for a worker start and a wasm instantiate, a few hundred ms, so it's for jobs
+ * Each call pays for a worker start and a wasm instantiate, a few hundred ms, and a fetch and
+ * compile as well when opts.wasm is a URL rather than a module (compileWasm). So it's for jobs
  * that take seconds, not for ordinary requests. The worker ends when the response's body has been
  * read to the end, fails, or is cancelled, so a streamed body isn't cut short; read or cancel the
  * body, or the worker stays up.

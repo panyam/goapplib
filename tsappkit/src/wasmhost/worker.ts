@@ -5,8 +5,10 @@
 //
 // It is a classic worker, built as an IIFE, because Go's wasm_exec.js is a plain script defining
 // globalThis.Go, which importScripts can load and a module worker cannot. The asset URLs and the
-// namespace come in the worker's query string (?wasm=&exec=&ns=), which startWorker writes.
-import type { Files, HeapStats, HostChunk, HostReply, HostRequest, HostStatus } from "./protocol";
+// namespace come in the worker's query string (?wasm=&exec=&ns=), which startWorker writes. With
+// ?module=1 instead of a wasm URL, the page compiled the wasm itself and posts the module as its
+// first message (HostInit), so every worker on the page shares one compile.
+import type { Files, HeapStats, HostChunk, HostInit, HostReply, HostRequest, HostStatus } from "./protocol";
 import { workerCache } from "./cache";
 
 interface Exports {
@@ -34,7 +36,7 @@ declare function importScripts(...urls: string[]): void;
 declare const self: {
   location: Location;
   postMessage(message: unknown, transfer?: Transferable[]): void;
-  onmessage: ((ev: MessageEvent<HostRequest>) => void) | null;
+  onmessage: ((ev: MessageEvent<HostRequest | HostInit>) => void) | null;
   Go: new () => { importObject: WebAssembly.Imports; run(i: WebAssembly.Instance): Promise<void> };
 } & Record<string, unknown>;
 
@@ -42,6 +44,10 @@ const params = new URLSearchParams(self.location.search);
 const wasmUrl = params.get("wasm") ?? "app.wasm";
 const execUrl = params.get("exec") ?? "wasm_exec.js";
 const ns = params.get("ns") ?? "wasmhost";
+
+// Resolved by the page's HostInit message when it started this worker with a compiled module.
+let gotModule: (m: WebAssembly.Module) => void = () => {};
+const given = params.get("module") === "1" ? new Promise<WebAssembly.Module>((resolve) => (gotModule = resolve)) : null;
 
 // The wasm's linear memory, exported by Go as `mem`. It only grows, so its size is the peak so far.
 let memory: WebAssembly.Memory | undefined;
@@ -58,17 +64,22 @@ async function boot(): Promise<Exports> {
   const ready = new Promise<void>((resolve) => {
     self[ns] = { ready: resolve };
   });
+  const instance = given ? await WebAssembly.instantiate(await given, go.importObject) : await fetchAndInstantiate(go.importObject);
+  memory = instance.exports.mem as WebAssembly.Memory | undefined;
+  void go.run(instance).then(() => post({ exited: "the Go program exited" }));
+  await ready;
+  return self[ns] as Exports;
+}
+
+async function fetchAndInstantiate(imports: WebAssembly.Imports): Promise<WebAssembly.Instance> {
   const res = await fetch(wasmUrl);
   if (!res.ok) throw new Error(`fetch ${wasmUrl}: ${res.status}`);
   // instantiateStreaming insists on the application/wasm content type, which not every static
   // server sends.
   const { instance } = res.headers.get("content-type")?.startsWith("application/wasm")
-    ? await WebAssembly.instantiateStreaming(res, go.importObject)
-    : await WebAssembly.instantiate(await res.arrayBuffer(), go.importObject);
-  memory = instance.exports.mem as WebAssembly.Memory | undefined;
-  void go.run(instance).then(() => post({ exited: "the Go program exited" }));
-  await ready;
-  return self[ns] as Exports;
+    ? await WebAssembly.instantiateStreaming(res, imports)
+    : await WebAssembly.instantiate(await res.arrayBuffer(), imports);
+  return instance;
 }
 
 const booted = boot();
@@ -78,6 +89,10 @@ booted.then(
 );
 
 self.onmessage = async (ev) => {
+  if (ev.data.kind === "module") {
+    gotModule(ev.data.module);
+    return;
+  }
   const req = ev.data;
   try {
     const host = await booted;

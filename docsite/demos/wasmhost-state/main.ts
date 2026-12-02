@@ -3,11 +3,12 @@
 // "serve" for quick queries, warmed from the cache, and "jobs" for long jobs. On load it opens the
 // state (ingesting in a throwaway worker the first time, restoring from the cache after that),
 // then checks a query beside a long job, a streamed job, an abort, and a memory limit.
-import { oneShotFetch, startLane, workerMemory } from "../../../tsappkit/src/wasmhost";
+import { compileWasm, oneShotFetch, startLane, workerMemory } from "../../../tsappkit/src/wasmhost";
 import { assets, failed, ready } from "../_lib/frame";
 
 const $ = (id: string) => document.getElementById(id)!;
-const opts = { ...assets, ns: "state" };
+// Every worker on this page instantiates one module the page compiled once (issue 269).
+const opts = { ...assets, wasm: compileWasm(assets.wasm), ns: "state" };
 // Small, so a phone can run it: a 64 MB peak on the way to a 4 MB result.
 const INGEST = { peakMB: 64, resultMB: 4 };
 const LIMIT = 48 << 20;

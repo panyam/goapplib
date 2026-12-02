@@ -63,7 +63,8 @@ export interface Lane {
  * request on it is aborted. Give each kind of request its own lane (a "serve" lane for quick
  * queries, a "jobs" lane for long jobs) by building each client's transport on that lane's fetch.
  * Every lane of one ns shares the same Cache, which is how a replacement or a second lane gets the
- * state without rebuilding it.
+ * state without rebuilding it. With a compiled module in opts.wasm (compileWasm), a replacement
+ * worker only instantiates it, skipping the fetch and compile.
  */
 export function startLane(opts: StartWorkerOptions, lane: LaneOptions = {}): Lane {
   let closed = false;

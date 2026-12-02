@@ -67,6 +67,8 @@ const client = createClient(FilesService, createConnectTransport({ baseUrl: loca
 const res = await client.readFile({ path: "docs/hello.txt" });
 ```
 
+`wasm` takes a URL, or a module the page compiled with `compileWasm`. A page that starts more than one worker should compile once and pass the module to each, as [the state guide]({{.Site.PathPrefix}}/guide/wasmhost-state/#one-compile-for-every-worker) shows.
+
 `workerFetch(worker)` is a fetch, so anything that takes one works. Connect isn't required, either. A plain HTTP handler works the same way, with calls like `fetch(location.origin + "/path")` going through it. Only the path and query reach the worker, so `baseUrl` can be any absolute URL.
 
 **Files go in before the request asks for them.** `mountFiles(worker, name, files)` replaces the mount `name`, and `addFiles` adds to it, keeping what's there. The handler sees every mount as a top-level directory of one `fs.FS`, `Host.Root()`, so mount `"docs"` holding `"hello.txt"` reads as `"docs/hello.txt"`. The rule exists because `fs.FS` is synchronous and every way a browser has of getting bytes is asynchronous, so a handler can't go and fetch a file halfway through a request.

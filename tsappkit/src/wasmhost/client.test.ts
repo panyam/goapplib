@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { addFiles, mountFiles, oneShotFetch, startWorker, unmountFiles, workerFetch, workerMemory, workerStats } from "./client";
+import { addFiles, compileWasm, mountFiles, oneShotFetch, startWorker, unmountFiles, workerFetch, workerMemory, workerStats } from "./client";
 import type { HostChunk, HostReply, HostRequest, HostStatus } from "./protocol";
 
 // FakeWorker passes each message through structuredClone with its transfer list, as postMessage
@@ -217,6 +217,72 @@ describe("startWorker", () => {
     FakeWorker.last.send({ ready: false, error: "fetch a.wasm: 404" });
     await expect(started).rejects.toThrow("fetch a.wasm: 404");
     expect(FakeWorker.last.terminated).toBe(true);
+  });
+
+  // The smallest valid wasm: the magic number and version, no sections.
+  const emptyModule = () => new WebAssembly.Module(new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
+
+  it("given a module, sends it to the worker instead of a wasm URL", async () => {
+    vi.stubGlobal("Worker", FakeWorker);
+    const started = startWorker({ worker: "w.js", wasm: emptyModule(), exec: "e.js", ns: "x" });
+    const w = FakeWorker.last;
+    const url = new URL(w.url);
+    expect(url.searchParams.has("wasm")).toBe(false);
+    expect(url.searchParams.get("module")).toBe("1");
+    await vi.waitFor(() => expect(w.received).toHaveLength(1));
+    const init = w.received[0] as unknown as { kind: string; module: unknown };
+    expect(init.kind).toBe("module");
+    expect(init.module).toBeInstanceOf(WebAssembly.Module);
+    w.send({ ready: true });
+    expect(await started).toBe(w);
+  });
+
+  it("sends one compiled module to every worker started from the same promise", async () => {
+    vi.stubGlobal("Worker", FakeWorker);
+    FakeWorker.all = [];
+    let compiles = 0;
+    const compiled = Promise.resolve().then(() => {
+      compiles++;
+      return emptyModule();
+    });
+    const opts = { worker: "w.js", wasm: compiled, exec: "e.js", ns: "x" };
+    const a = startWorker(opts);
+    const b = startWorker(opts);
+    const [wa, wb] = FakeWorker.all;
+    await vi.waitFor(() => expect(wa.received.length + wb.received.length).toBe(2));
+    expect(compiles).toBe(1);
+    expect(wa.received[0]).toMatchObject({ kind: "module" });
+    expect(wb.received[0]).toMatchObject({ kind: "module" });
+    wa.send({ ready: true });
+    wb.send({ ready: true });
+    await Promise.all([a, b]);
+  });
+
+  it("rejects, with the worker terminated, when the module promise rejects", async () => {
+    vi.stubGlobal("Worker", FakeWorker);
+    const started = startWorker({ worker: "w.js", wasm: Promise.reject(new Error("compile: bad magic")), exec: "e.js", ns: "x" });
+    await expect(started).rejects.toThrow("compile: bad magic");
+    expect(FakeWorker.last.terminated).toBe(true);
+    expect(FakeWorker.last.received).toHaveLength(0);
+  });
+});
+
+describe("compileWasm", () => {
+  const wasmBytes = () => new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);
+
+  it.each(["application/wasm", "application/octet-stream"])("compiles a module served as %s", async (type) => {
+    const fetched: string[] = [];
+    vi.stubGlobal("fetch", async (u: URL) => {
+      fetched.push(String(u));
+      return new Response(wasmBytes(), { headers: { "content-type": type } });
+    });
+    expect(await compileWasm("app.wasm")).toBeInstanceOf(WebAssembly.Module);
+    expect(fetched).toEqual([new URL("app.wasm", location.href).href]);
+  });
+
+  it("rejects with the status when the fetch fails", async () => {
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
+    await expect(compileWasm("app.wasm")).rejects.toThrow("fetch app.wasm: 404");
   });
 });
 
