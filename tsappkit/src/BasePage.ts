@@ -155,6 +155,9 @@ export abstract class BasePage extends BaseComponent {
             return; // Elements don't exist on this page
         }
 
+        // Header.html's own drawer script checks this and leaves the drawer to the page.
+        menuBtn.dataset.drawerOwner = 'tsappkit';
+
         const drawerBackdrop = drawer.querySelector('.header-drawer-backdrop') as HTMLElement;
 
         // Open drawer with animation

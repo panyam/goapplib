@@ -55,3 +55,26 @@ func TestHeaderDrawerDefaultAuthLinks(t *testing.T) {
 		}
 	}
 }
+
+// The desktop nav strip and the mobile drawer size themselves from the
+// header's height, so the nav sits centred in the header and the drawer
+// opens right under it.
+func TestHeaderAndDrawerShareHeight(t *testing.T) {
+	data := headerData(false)
+	header := renderTestTemplate(t, "Header.html", "Header", data["Header"])
+	drawer := renderTestTemplate(t, "Header.html", "HeaderActionsDrawer", data)
+	if !strings.Contains(header, `height: var(--goal-header-height, 4rem)`) {
+		t.Errorf("header height isn't --goal-header-height:\n%s", header)
+	}
+	for _, want := range []string{
+		"height: var(--goal-header-height, 4rem);",
+		"top: calc(var(--goal-header-height, 4rem) + 1px);",
+	} {
+		if !strings.Contains(drawer, want) {
+			t.Errorf("drawer CSS missing %q", want)
+		}
+	}
+	if strings.Contains(drawer, "70px") {
+		t.Errorf("drawer still assumes a 70px header")
+	}
+}
