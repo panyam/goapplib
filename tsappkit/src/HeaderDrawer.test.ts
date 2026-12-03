@@ -6,7 +6,7 @@ import { BasePage } from './BasePage';
 // Header.html's drawer script toggles the drawer for apps without tsappkit.
 // With a BasePage on the page too, one click must open the drawer once.
 const headerHtml = readFileSync(resolve(__dirname, '../../templates/Header.html'), 'utf8');
-const scripts = [...headerHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+const scripts = [...new DOMParser().parseFromString(headerHtml, 'text/html').querySelectorAll('script')].map((el) => el.textContent ?? '');
 const drawerScript = scripts.find((s) => s.includes('header-actions-menu-btn'))!;
 
 class TestPage extends BasePage {}
