@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
-	"net/http"
 	"runtime"
 	"strings"
 	"syscall/js"
@@ -14,26 +13,26 @@ import (
 
 // Serve answers requests with handler on globalThis[ns] and never returns. It is the whole main of
 // a wasm build whose handler doesn't need the mounted files; one that does builds a Host, so it can
-// pass Root to the handler, and calls Host.Serve.
-func Serve(ns string, handler http.Handler) {
+// pass Root to the handler, and calls Host.Serve. httphost.Serve does the same for an http.Handler.
+func Serve(ns string, handler Handler) {
 	New(ns).Serve(handler)
 }
 
 // ServeRebuild is Serve for a handler made over the mounted files, rebuilt on every mount change
 // (see Host.Rebuild). A failed first build is logged to the console and reported to each request.
-func ServeRebuild(ns string, build func(root fs.FS) (http.Handler, error)) {
+func ServeRebuild(ns string, build func(root fs.FS) (Handler, error)) {
 	New(ns).ServeRebuild(build)
 }
 
 // Serve makes handler the host's handler, installs the exports, and never returns.
-func (h *Host) Serve(handler http.Handler) {
+func (h *Host) Serve(handler Handler) {
 	h.Handle(handler)
 	h.Export()
 	select {}
 }
 
 // ServeRebuild puts the host in rebuild mode with build, installs the exports, and never returns.
-func (h *Host) ServeRebuild(build func(root fs.FS) (http.Handler, error)) {
+func (h *Host) ServeRebuild(build func(root fs.FS) (Handler, error)) {
 	if err := h.Rebuild(build); err != nil {
 		js.Global().Get("console").Call("error", fmt.Sprintf("wasmhost %s: %v", h.ns, err))
 	}
@@ -100,7 +99,7 @@ func (h *Host) jsHTTP(_ js.Value, args []js.Value) any {
 	if len(args) < 2 || args[0].Type() != js.TypeString || args[1].Type() != js.TypeString {
 		return rejected(fmt.Sprintf("%s.http(method, url, headers, body)", h.ns))
 	}
-	req := Request{Method: args[0].String(), URL: args[1].String(), Header: http.Header{}}
+	req := Request{Method: args[0].String(), URL: args[1].String(), Header: Header{}}
 	if len(args) > 2 && args[2].Type() == js.TypeObject {
 		keys := js.Global().Get("Object").Call("keys", args[2])
 		for i := 0; i < keys.Length(); i++ {
@@ -180,7 +179,7 @@ func (h *Host) jsStats(_ js.Value, args []js.Value) any {
 	})
 }
 
-func headersToJS(hdr http.Header) js.Value {
+func headersToJS(hdr Header) js.Value {
 	out := js.Global().Get("Object").New()
 	for k, vs := range hdr {
 		out.Set(k, strings.Join(vs, ", "))

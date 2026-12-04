@@ -121,7 +121,7 @@ So measure before setting either one, in the browser and on your own workload, w
 
 ## Streaming and cancelling
 
-A handler that writes and calls `Flush` (`http.Flusher`) streams to the page as it runs. `workerFetch`'s Response resolves at the first flush, and its body delivers each flush as it happens. That works even from a loop that never yields, because sending a chunk is a synchronous call from Go into JS. The demo's "Run a 3 s job" moves its progress bar that way, from NDJSON lines the job flushes every 250 ms.
+A handler that writes and calls `Flush` (`ResponseWriter.Flush`, or `http.Flusher` under `httphost`) streams to the page as it runs. `workerFetch`'s Response resolves at the first flush, and its body delivers each flush as it happens. That works even from a loop that never yields, because sending a chunk is a synchronous call from Go into JS. The demo's "Run a 3 s job" moves its progress bar that way, from NDJSON lines the job flushes every 250 ms.
 
 Aborting cancels the handler's `r.Context()`, which a handler that waits on JS or yields will see. A loop that never yields won't, because the cancel can't arrive until it does, which is why a lane ends the worker instead. Data can stream out of a busy worker, then, but nothing gets in until the handler yields or returns.
 

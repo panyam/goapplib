@@ -6,8 +6,9 @@ package main
 import (
 	"github.com/panyam/goapplib/exercise/workerstate/service"
 	"github.com/panyam/goapplib/wasmhost"
+	"github.com/panyam/goapplib/wasmhost/httphost"
 )
 
 func main() {
-	wasmhost.Serve("state", (&service.Service{Cache: wasmhost.BrowserCache()}).Handler())
+	httphost.Serve("state", (&service.Service{Cache: wasmhost.BrowserCache()}).Handler())
 }
