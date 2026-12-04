@@ -6,10 +6,10 @@ Maintained by /checkpoint: one thread per branch, pruned when the branch merges.
 ## At a glance
 
 - No active mission. goapplib's storage work for agni's `mission_linked_sources` (panyam/agni#1722) shipped in v0.7.26.
-- v0.7.50 is the latest tag (2026-12-02). #270 merged after it and goes out as v0.7.51: `compileWasm` compiles the wasm once per page, and every worker and lane instantiates that module (#269). agni gets an upgrade ticket for it, to measure lane ready times on Jetson (agni issue 2040). Notation runs the content-services authz from v0.7.42 (panyam/notation#324). No other consumer uses the content services.
+- v0.8.0 is the latest tag (2026-12-04). `wasmhost` links no `net/http` now, and `http.Handler` support moved to `wasmhost/httphost` (#274, closing #273). agni has to move its call sites when it bumps (panyam/agni#2125). sdl can switch its worker to `wasmhost.Handler` and `wasmhost.Fetch` (panyam/sdl#127). v0.7.52 added the header's `HeaderDrawerAuth` block, which unblocks panyam/sdl#96. Notation runs the content-services authz from v0.7.42 (panyam/notation#324). No other consumer uses the content services.
 - Waiting on consumers to port onto tsappkit-dock 0.7.11: panyam/diffpp#172 and turnforge/lilbattle#203. lilbattle#203 also moves the mobile viewer off the deprecated `MobileBottomDrawer`, and needs lilbattle's dockview 1.17 upgraded to 4.13+ first. lilbattle#201 (the v0.7.3 upgrade) is still open. #146 waits on lilbattle's mobile port.
 - Waiting: content services (#6–#9, #13–#15, #17), #18, #19, #28, #29, #43, #44, #49, #56, #64, #82, #83, #118, #146, #223 (parallel fetches and live tests for bucket views), #225 (lazy bucket views, which #242 did for GitHub through `FetchingLocalizer`).
-- This run: closed out wasmhost/compile-once (PR #270 merged, closing #269 and #263). No branch threads are open.
+- This run: closed out wasmhost/no-net-http (PR #274 merged, released as v0.8.0). No branch threads are open.
 
 ## Across threads
 
