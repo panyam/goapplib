@@ -5,23 +5,28 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/http"
 	"strings"
 	"sync"
 	"testing"
 )
 
 // catHandler answers GET /<path> with that file from root, and 404 when it is missing.
-func catHandler(root fs.FS) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, err := fs.ReadFile(root, strings.TrimPrefix(r.URL.Path, "/"))
+func catHandler(root fs.FS) Handler {
+	return HandlerFunc(func(_ context.Context, w ResponseWriter, req *Request) {
+		b, err := fs.ReadFile(root, strings.TrimPrefix(req.Path(), "/"))
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusNotFound)
+			w.WriteHeader(404)
+			w.Write([]byte(err.Error()))
 			return
 		}
 		w.Header().Set("X-Len", fmt.Sprint(len(b)))
 		w.Write(b)
 	})
+}
+
+// answer answers every request with s.
+func answer(s string) Handler {
+	return HandlerFunc(func(_ context.Context, w ResponseWriter, _ *Request) { w.Write([]byte(s)) })
 }
 
 func get(t *testing.T, h *Host, url string) Response {
@@ -42,7 +47,7 @@ func TestDoBeforeAnyHandler(t *testing.T) {
 func TestAFixedHandlerSeesEachMountOnItsNextRead(t *testing.T) {
 	h := New("x")
 	h.Handle(catHandler(h.Root()))
-	if res := get(t, h, "/docs/a.txt"); res.Status != http.StatusNotFound {
+	if res := get(t, h, "/docs/a.txt"); res.Status != 404 {
 		t.Errorf("before mount: status %d", res.Status)
 	}
 	if err := h.Mount("docs", map[string][]byte{"a.txt": []byte("one")}); err != nil {
@@ -61,7 +66,7 @@ func TestAFixedHandlerSeesEachMountOnItsNextRead(t *testing.T) {
 	if err := h.Unmount("docs"); err != nil {
 		t.Fatal(err)
 	}
-	if res := get(t, h, "/docs/a.txt"); res.Status != http.StatusNotFound {
+	if res := get(t, h, "/docs/a.txt"); res.Status != 404 {
 		t.Errorf("after unmount: status %d", res.Status)
 	}
 }
@@ -80,7 +85,7 @@ func TestOneMountReachesAnotherThroughRoot(t *testing.T) {
 func TestRebuildRunsOnEveryMountChange(t *testing.T) {
 	h := New("x")
 	var builds []string
-	err := h.Rebuild(func(root fs.FS) (http.Handler, error) {
+	err := h.Rebuild(func(root fs.FS) (Handler, error) {
 		es, _ := fs.ReadDir(root, ".")
 		var names []string
 		for _, e := range es {
@@ -88,7 +93,7 @@ func TestRebuildRunsOnEveryMountChange(t *testing.T) {
 		}
 		snapshot := strings.Join(names, ",")
 		builds = append(builds, snapshot)
-		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, snapshot) }), nil
+		return answer(snapshot), nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +111,7 @@ func TestRebuildRunsOnEveryMountChange(t *testing.T) {
 
 func TestAFailedBuildFailsRequestsUntilTheNextGoodOne(t *testing.T) {
 	h := New("x")
-	h.Rebuild(func(root fs.FS) (http.Handler, error) {
+	h.Rebuild(func(root fs.FS) (Handler, error) {
 		if _, err := fs.Stat(root, "cfg/ok"); err != nil {
 			return nil, errors.New("no cfg/ok")
 		}
@@ -126,37 +131,54 @@ func TestAFailedBuildFailsRequestsUntilTheNextGoodOne(t *testing.T) {
 	}
 	h.Handle(catHandler(h.Root()))
 	h.Unmount("cfg")
-	if res := get(t, h, "/cfg/ok"); res.Status != http.StatusNotFound {
+	if res := get(t, h, "/cfg/ok"); res.Status != 404 {
 		t.Errorf("Handle did not leave rebuild mode: status %d", res.Status)
 	}
 }
 
 func TestDoPassesTheRequestThroughAndRecoversAPanic(t *testing.T) {
 	h := New("x")
-	h.Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/panic" {
+	h.Handle(HandlerFunc(func(_ context.Context, w ResponseWriter, req *Request) {
+		if req.Path() == "/panic" {
 			panic("boom")
 		}
-		b := make([]byte, r.ContentLength)
-		r.Body.Read(b)
 		w.Header().Set("Content-Type", "text/plain")
-		w.WriteHeader(http.StatusTeapot)
-		fmt.Fprintf(w, "%s %s q=%s ct=%s body=%s", r.Method, r.URL.Path, r.URL.Query().Get("q"), r.Header.Get("Content-Type"), b)
+		w.WriteHeader(418)
+		fmt.Fprintf(w, "%s %s path=%s ct=%s body=%s", req.Method, req.URL, req.Path(), req.Header.Get("Content-Type"), req.Body)
 	}))
 	res, err := h.Do(context.Background(), Request{
 		Method: "POST", URL: "/svc/M?q=1",
-		Header: http.Header{"Content-Type": {"application/json"}},
+		Header: Header{"content-type": {"application/json"}},
 		Body:   []byte(`{"a":1}`),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `POST /svc/M q=1 ct=application/json body={"a":1}`
-	if res.Status != http.StatusTeapot || string(res.Body) != want || res.Header.Get("Content-Type") != "text/plain" {
+	want := `POST /svc/M?q=1 path=/svc/M ct=application/json body={"a":1}`
+	if res.Status != 418 || string(res.Body) != want || res.Header.Get("Content-Type") != "text/plain" {
 		t.Errorf("got %d %q %v", res.Status, res.Body, res.Header)
 	}
 	if _, err := h.Do(context.Background(), Request{Method: "GET", URL: "/panic"}); err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Errorf("panic not reported: %v", err)
+	}
+}
+
+func TestHeaderKeysAreLowercase(t *testing.T) {
+	h := Header{}
+	h.Set("Content-Type", "a")
+	h.Add("X-Trace", "1")
+	h.Add("x-trace", "2")
+	if h["content-type"][0] != "a" || h.Get("CONTENT-TYPE") != "a" || len(h["x-trace"]) != 2 {
+		t.Fatalf("header %v", h)
+	}
+	h.Del("X-TRACE")
+	if _, ok := h["x-trace"]; ok || len(h) != 1 {
+		t.Fatalf("after Del: %v", h)
+	}
+	c := h.Clone()
+	c["content-type"][0] = "b"
+	if h.Get("content-type") != "a" {
+		t.Error("Clone shares its slices")
 	}
 }
 
@@ -235,7 +257,7 @@ func TestAFailedAddLeavesTheMountUnchanged(t *testing.T) {
 			t.Errorf("Add(%v) succeeded", files)
 		}
 	}
-	if res := get(t, h, "/d/ok.txt"); res.Status != http.StatusNotFound {
+	if res := get(t, h, "/d/ok.txt"); res.Status != 404 {
 		t.Errorf("a failed Add left ok.txt behind: %d %q", res.Status, res.Body)
 	}
 	if got := get(t, h, "/d/file").Body; string(got) != "f" {
@@ -249,7 +271,7 @@ func TestAFailedAddLeavesTheMountUnchanged(t *testing.T) {
 func TestAddRebuildsOncePerBatch(t *testing.T) {
 	h := New("x")
 	builds := 0
-	h.Rebuild(func(root fs.FS) (http.Handler, error) {
+	h.Rebuild(func(root fs.FS) (Handler, error) {
 		builds++
 		return catHandler(root), nil
 	})
@@ -302,12 +324,12 @@ func TestDoStreamSendsEachFlushAsItHappens(t *testing.T) {
 	h := New("stream")
 	var during []string
 	var chunks []Chunk
-	h.Handle(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	h.Handle(HandlerFunc(func(_ context.Context, w ResponseWriter, _ *Request) {
 		w.Header().Set("Content-Type", "application/x-ndjson")
-		w.WriteHeader(http.StatusAccepted)
+		w.WriteHeader(202)
 		for i := 0; i < 3; i++ {
 			fmt.Fprintf(w, "line %d\n", i)
-			w.(http.Flusher).Flush()
+			w.Flush()
 			during = append(during, fmt.Sprint(len(chunks)))
 		}
 		w.Write([]byte("tail"))
@@ -319,14 +341,14 @@ func TestDoStreamSendsEachFlushAsItHappens(t *testing.T) {
 	if strings.Join(during, ",") != "1,2,3" {
 		t.Fatalf("chunks seen by the handler after each flush: %v; want each flush delivered before it returns", during)
 	}
-	if chunks[0].Status != http.StatusAccepted || chunks[0].Header.Get("Content-Type") != "application/x-ndjson" || chunks[1].Status != 0 {
+	if chunks[0].Status != 202 || chunks[0].Header.Get("Content-Type") != "application/x-ndjson" || chunks[1].Status != 0 {
 		t.Fatalf("first chunk %+v, second %+v; want status and header on the first only", chunks[0], chunks[1])
 	}
 	var got []string
 	for _, c := range chunks {
 		got = append(got, string(c.Body))
 	}
-	if strings.Join(got, "|") != "line 0\n|line 1\n|line 2\n" || string(res.Body) != "tail" || res.Status != http.StatusAccepted {
+	if strings.Join(got, "|") != "line 0\n|line 1\n|line 2\n" || string(res.Body) != "tail" || res.Status != 202 {
 		t.Fatalf("chunks %q, then %d %q", got, res.Status, res.Body)
 	}
 

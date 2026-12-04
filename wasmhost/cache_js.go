@@ -4,6 +4,7 @@ package wasmhost
 
 import (
 	"context"
+	"fmt"
 	"syscall/js"
 )
 
@@ -27,7 +28,7 @@ func (s browserCache) Get(ctx context.Context, key string) ([]byte, error) {
 	if s.v.Type() != js.TypeObject {
 		return nil, ErrNoCache
 	}
-	v, err := awaitJS(ctx, s.v.Call("get", key))
+	v, err := awaitJS(ctx, "cache", s.v.Call("get", key))
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +45,7 @@ func (s browserCache) Put(ctx context.Context, key string, b []byte) error {
 	if s.v.Type() != js.TypeObject {
 		return ErrNoCache
 	}
-	_, err := awaitJS(ctx, s.v.Call("put", key, bytesToJS(b)))
+	_, err := awaitJS(ctx, "cache", s.v.Call("put", key, bytesToJS(b)))
 	return err
 }
 
@@ -54,8 +55,9 @@ type jsResult struct {
 }
 
 // awaitJS waits for p on the calling goroutine. Its callbacks release themselves when p settles,
-// not when ctx ends, since JS calling a released function would panic the worker.
-func awaitJS(ctx context.Context, p js.Value) (js.Value, error) {
+// not when ctx ends, since JS calling a released function would panic the worker. A rejection
+// becomes an error naming op.
+func awaitJS(ctx context.Context, op string, p js.Value) (js.Value, error) {
 	done := make(chan jsResult, 1)
 	var onOK, onErr js.Func
 	settle := func(r jsResult) {
@@ -68,7 +70,7 @@ func awaitJS(ctx context.Context, p js.Value) (js.Value, error) {
 		return nil
 	})
 	onErr = js.FuncOf(func(_ js.Value, a []js.Value) any {
-		settle(jsResult{err: jsError(arg(a))})
+		settle(jsResult{err: jsError(op, arg(a))})
 		return nil
 	})
 	js.Global().Get("Promise").Call("resolve", p).Call("then", onOK, onErr)
@@ -87,15 +89,13 @@ func arg(a []js.Value) js.Value {
 	return a[0]
 }
 
-type jsErr string
-
-func (e jsErr) Error() string { return "wasmhost: cache: " + string(e) }
-
-func jsError(v js.Value) error {
+// jsError turns a JS rejection into "wasmhost: <op>: <message>".
+func jsError(op string, v js.Value) error {
+	msg := js.Global().Get("String").Invoke(v).String()
 	if v.Type() == js.TypeObject {
 		if m := v.Get("message"); m.Type() == js.TypeString {
-			return jsErr(m.String())
+			msg = m.String()
 		}
 	}
-	return jsErr(js.Global().Get("String").Invoke(v).String())
+	return fmt.Errorf("wasmhost: %s: %s", op, msg)
 }

@@ -15,13 +15,13 @@ The demo is `exercise/wasmhost`'s `FilesService`, a two-method Connect service. 
 
 It fits when the work is a pure function of inputs the page can hand over, the user would otherwise wait on a server for it, and the Go code already exists. It doesn't fit when the answer needs the server's data, or when the download matters more than the round trips.
 
-A Go wasm build is big. The demo's is 15 MB, about 3.5 MB gzipped, and nearly all of it is protobuf, connect-go and `net/http`, which is pretty much what any Go Connect service compiles to. A service that speaks plain JSON comes out at about half that (the state demo on the [next page]({{.Site.PathPrefix}}/guide/wasmhost-state/) is 1.9 MB gzipped). A page downloads it once and the browser caches it after that, but it's still a few seconds on a slow phone.
+A Go wasm build is big. The demo's is 15 MB, about 3.5 MB gzipped, and nearly all of it is protobuf, connect-go and `net/http`, which is pretty much what any Go Connect service compiles to. A service that speaks plain JSON comes out at about half that (the state demo on the [next page]({{.Site.PathPrefix}}/guide/wasmhost-state/) is 1.9 MB gzipped). A page downloads it once and the browser caches it after that, but it's still a few seconds on a slow phone. [Without net/http](#without-nethttp) covers a worker that drops `net/http` altogether.
 
 ## The pieces
 
 There are two programs, one Go and one TypeScript, plus three files the page has to serve.
 
-The Go side is a `main` built with `GOOS=js GOARCH=wasm`. It hands its handler to wasmhost and never returns. The namespace (`"files"` here) is the global name its exports go under, and the page has to use the same one:
+The Go side is a `main` built with `GOOS=js GOARCH=wasm`. It hands its handler to wasmhost and never returns. The namespace (`"files"` here) is the global name its exports go under, and the page has to use the same one. `FilesService` is a connect-go `http.Handler`, so `httphost.Handler` wraps it:
 
 ```go
 //go:build js && wasm
@@ -31,15 +31,16 @@ package main
 import (
 	"github.com/panyam/goapplib/exercise/wasmhost/service"
 	"github.com/panyam/goapplib/wasmhost"
+	"github.com/panyam/goapplib/wasmhost/httphost"
 )
 
 func main() {
 	h := wasmhost.New("files")
-	h.Serve(service.Handler(h.Root()))
+	h.Serve(httphost.Handler(service.Handler(h.Root())))
 }
 ```
 
-A handler that doesn't read the mounted files can skip the `Host` and call `wasmhost.Serve("files", handler)`.
+A handler that doesn't read the mounted files can skip the `Host` and call `httphost.Serve("files", handler)`.
 
 The page serves three files next to its own script:
 
@@ -83,7 +84,29 @@ For files the user drops on the page, `filesFromDrop(event.dataTransfer)` reads 
 
 `Host.Serve(handler)` (or `Host.Handle` and `Host.Export`, for a custom main) gives the host one handler for good. That handler reads the live `Root`, so it sees each mount change on its next read. That suits a handler that opens files per request.
 
-Some handlers read everything when they're made: a parser that loads a whole project, a template set. For those, `wasmhost.ServeRebuild(ns, build)` calls `build(root)` once at the start and again after every mount change, and serves whatever the latest build returned. A build that fails makes requests fail with its error until a later one succeeds.
+Some handlers read everything when they're made: a parser that loads a whole project, a template set. For those, `wasmhost.ServeRebuild(ns, build)` calls `build(root)` once at the start and again after every mount change, and serves whatever the latest build returned. A build that fails makes requests fail with its error until a later one succeeds. `httphost.ServeRebuild` takes a build that returns an `http.Handler`, and `httphost.Build` wraps one for `Host.Rebuild`.
+
+## Without net/http
+
+Importing `net/http` adds about 1.7 MB of wasm, even when nothing calls it. sdl measured its worker at 26 MB raw, and `net/http` with connect-go made up 3.6 MB of that (sdl#127). The `wasmhost` package doesn't import `net/http`. A worker pays for it only by importing `httphost`, or by importing something else that does.
+
+`wasmhost.Handler` is the handler type `Host` serves. Its request has the method, the URL path and query, a `Header` map and the body. `httphost.Handler` turns an `http.Handler` into one. An app that wants the smaller worker writes the handler itself:
+
+```go
+wasmhost.Serve("files", wasmhost.HandlerFunc(func(ctx context.Context, w wasmhost.ResponseWriter, req *wasmhost.Request) {
+	switch req.Path() {
+	case "/files.v1.FilesService/ReadFile":
+		w.Header().Set("content-type", "application/json")
+		w.Write(readFile(req.Body))
+	default:
+		w.WriteHeader(404)
+	}
+}))
+```
+
+`Header` keys are lowercase, as they are in fetch's `Headers`. `Get` and `Set` lowercase the key they're given, so `req.Header.Get("Content-Type")` works, and `req.Header["content-type"]` reads the map directly. `ResponseWriter.Flush` streams the way `http.Flusher` does. A Connect client still works against such a handler, as long as the handler speaks Connect's wire format: a unary call is a POST of the proto or JSON message, and a server stream is enveloped messages, flushed one at a time.
+
+A handler that needs to fetch a URL can call `wasmhost.Fetch(ctx, url)`, which uses the browser's `fetch` and links no `net/http`. It waits on the browser, so call it from the handler, never from a `js.FuncOf` callback. Ending `ctx` aborts the fetch.
 
 ## Testing it natively
 
@@ -91,8 +114,9 @@ Some handlers read everything when they're made: a parser that loads a whole pro
 
 ```go
 h := wasmhost.New("files")
-h.Handle(service.Handler(h.Root()))
+h.Handle(httphost.Handler(service.Handler(h.Root())))
 _ = h.Mount("docs", map[string][]byte{"hello.txt": []byte("hello")})
+hdr := wasmhost.Header{"content-type": {"application/json"}}
 res, err := h.Do(ctx, wasmhost.Request{Method: "POST", URL: "/files.v1.FilesService/ReadFile", Header: hdr, Body: body})
 ```
 

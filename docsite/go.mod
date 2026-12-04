@@ -48,8 +48,8 @@ require (
 )
 
 require (
-	github.com/panyam/goapplib v0.7.51
-	github.com/panyam/goapplib/storage v0.0.0
+	github.com/panyam/goapplib v0.8.0
+	github.com/panyam/goapplib/storage v0.8.0
 	google.golang.org/protobuf v1.36.11
 )
 

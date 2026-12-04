@@ -3,8 +3,8 @@
 package wasmhost
 
 import (
+	"context"
 	"io/fs"
-	"net/http"
 	"strings"
 	"syscall/js"
 	"testing"
@@ -80,7 +80,7 @@ func TestMountThenHTTPReadsTheFiles(t *testing.T) {
 	if got := text(s.value.Get("body")); got != "hello from a mount" {
 		t.Errorf("body %q", got)
 	}
-	if got := s.value.Get("headers").Get("X-Len").String(); got != "18" {
+	if got := s.value.Get("headers").Get("x-len").String(); got != "18" {
 		t.Errorf("X-Len header %q", got)
 	}
 
@@ -98,7 +98,7 @@ func TestMountThenHTTPReadsTheFiles(t *testing.T) {
 // goroutines are asleep - deadlock!".
 func TestAHandlerMayWaitOnTheEventLoop(t *testing.T) {
 	h := New("wasmhostTestLoop")
-	h.Handle(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	h.Handle(HandlerFunc(func(_ context.Context, w ResponseWriter, _ *Request) {
 		fired := make(chan struct{})
 		cb := js.FuncOf(func(js.Value, []js.Value) any { close(fired); return nil })
 		defer cb.Release()
@@ -162,14 +162,14 @@ func TestBadArgumentsRejectInsteadOfPanicking(t *testing.T) {
 
 func TestRebuildModeOverTheExports(t *testing.T) {
 	h := New("wasmhostTestRebuild")
-	h.Rebuild(func(root fs.FS) (http.Handler, error) {
+	h.Rebuild(func(root fs.FS) (Handler, error) {
 		es, _ := fs.ReadDir(root, ".")
 		var names []string
 		for _, e := range es {
 			names = append(names, e.Name())
 		}
 		mounts := strings.Join(names, ",")
-		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte(mounts)) }), nil
+		return answer(mounts), nil
 	})
 	ns := exportFresh(t, h)
 	await(t, ns.Call("mount", "a", js.Global().Get("Object").New()))
@@ -216,10 +216,10 @@ func TestAddExportMergesIntoAMount(t *testing.T) {
 // chunk callback is a synchronous call into JS, so it works even from a loop that never yields.
 func TestHTTPStreamsFlushesToOnChunk(t *testing.T) {
 	h := New("wasmhostTestStream")
-	h.Handle(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	h.Handle(HandlerFunc(func(_ context.Context, w ResponseWriter, _ *Request) {
 		for i := 0; i < 3; i++ {
 			w.Write([]byte{'a' + byte(i)})
-			w.(http.Flusher).Flush()
+			w.Flush()
 		}
 		w.Write([]byte("!"))
 	}))
@@ -247,9 +247,9 @@ func TestHTTPStreamsFlushesToOnChunk(t *testing.T) {
 // cache read, a timer) is.
 func TestCancelEndsTheRequestsContext(t *testing.T) {
 	h := New("wasmhostTestCancel")
-	h.Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h.Handle(HandlerFunc(func(ctx context.Context, w ResponseWriter, _ *Request) {
 		select {
-		case <-r.Context().Done():
+		case <-ctx.Done():
 			w.Write([]byte("cancelled"))
 		case <-time.After(3 * time.Second):
 			w.Write([]byte("ran to the end"))

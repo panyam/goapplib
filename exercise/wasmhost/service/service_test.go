@@ -7,13 +7,14 @@ import (
 	"testing"
 
 	"github.com/panyam/goapplib/wasmhost"
+	"github.com/panyam/goapplib/wasmhost/httphost"
 )
 
 // The same Connect request the page's generated client sends, served natively through the host the
 // worker uses, so a break in the Go half shows up here before the browser exercise runs.
 func TestReadFileThroughTheHost(t *testing.T) {
 	h := wasmhost.New("files")
-	h.Handle(Handler(h.Root()))
+	h.Handle(httphost.Handler(Handler(h.Root())))
 	if err := h.Mount("docs", map[string][]byte{"hello.txt": []byte("hello from a mounted file")}); err != nil {
 		t.Fatal(err)
 	}
@@ -21,7 +22,7 @@ func TestReadFileThroughTheHost(t *testing.T) {
 		res, err := h.Do(context.Background(), wasmhost.Request{
 			Method: "POST",
 			URL:    "/files.v1.FilesService/ReadFile",
-			Header: http.Header{"Content-Type": {"application/json"}, "Connect-Protocol-Version": {"1"}},
+			Header: wasmhost.Header{"content-type": {"application/json"}, "connect-protocol-version": {"1"}},
 			Body:   []byte(body),
 		})
 		if err != nil {

@@ -1,6 +1,10 @@
 // Package wasmhost runs an app's HTTP services (typically Connect handlers) as WebAssembly inside a
 // browser Web Worker, answering the same generated clients a server answers.
 //
+// The package links no net/http, since importing it costs a worker about 1.7 MB. Its Handler takes
+// a Request with a plain header map. An app with an http.Handler, such as a connect-go handler,
+// wraps it with the httphost package and pays for net/http there.
+//
 // A page pushes files in by name before it asks anything, and the handler reads them through one
 // fs.FS (Root) whose top-level directories are the mounts. The page side lives in tsappkit
 // (@panyam/tsappkit/wasmhost), which starts the worker and hands the Connect transport a fetch that
@@ -29,8 +33,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/http"
 	"path"
+	"strings"
 	"sync"
 
 	"github.com/panyam/goutils/memfs"
@@ -55,8 +59,8 @@ type Host struct {
 	mounts  map[string]*memfs.FS
 
 	mu      sync.RWMutex
-	handler http.Handler
-	build   func(fs.FS) (http.Handler, error)
+	handler Handler
+	build   func(fs.FS) (Handler, error)
 	err     error
 
 	// cancels holds each in-flight request's context cancel func by the id the page gave it, so
@@ -78,7 +82,7 @@ func (h *Host) Namespace() string { return h.ns }
 func (h *Host) Root() fs.FS { return &h.root }
 
 // Handle makes handler the host's one fixed handler, leaving rebuild mode if it was in it.
-func (h *Host) Handle(handler http.Handler) {
+func (h *Host) Handle(handler Handler) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.handler, h.build, h.err = handler, nil, nil
@@ -87,7 +91,7 @@ func (h *Host) Handle(handler http.Handler) {
 // Rebuild puts the host in rebuild mode: build is called now with Root and again after every Mount
 // and Unmount, and its handler serves until the next change. If build fails, requests fail with its
 // error until a later build succeeds. The error from this first build is returned.
-func (h *Host) Rebuild(build func(root fs.FS) (http.Handler, error)) error {
+func (h *Host) Rebuild(build func(root fs.FS) (Handler, error)) error {
 	h.mu.Lock()
 	h.build = build
 	h.mu.Unlock()
@@ -192,34 +196,101 @@ func (h *Host) rebuild() error {
 	return h.err
 }
 
+// Handler answers one request. ctx ends when the page cancels the request. A handler streams by
+// calling w.Flush, and everything it writes after the last Flush goes in the final response.
+type Handler interface {
+	ServeWasm(ctx context.Context, w ResponseWriter, req *Request)
+}
+
+// HandlerFunc lets a function be a Handler.
+type HandlerFunc func(ctx context.Context, w ResponseWriter, req *Request)
+
+// ServeWasm calls f.
+func (f HandlerFunc) ServeWasm(ctx context.Context, w ResponseWriter, req *Request) { f(ctx, w, req) }
+
+// ResponseWriter is how a Handler answers. It works like http.ResponseWriter and http.Flusher: the
+// first WriteHeader or Write fixes the status, 200 if WriteHeader wasn't called.
+type ResponseWriter interface {
+	Header() Header
+	WriteHeader(status int)
+	Write(b []byte) (int, error)
+	// Flush sends what was written since the last Flush to the page while the handler runs. With
+	// no chunk callback (Do, or a page that didn't ask to stream) it does nothing.
+	Flush()
+}
+
+// Header holds HTTP headers with lowercased keys, the way fetch's Headers and HTTP/2 hold them.
+// Get, Set and Add lowercase the key they're given. Indexing the map directly takes a lowercase
+// key: req.Header["content-type"].
+type Header map[string][]string
+
+// Get returns the first value of key, or "".
+func (h Header) Get(key string) string {
+	if vs := h[strings.ToLower(key)]; len(vs) > 0 {
+		return vs[0]
+	}
+	return ""
+}
+
+// Set replaces the values of key with v.
+func (h Header) Set(key, v string) { h[strings.ToLower(key)] = []string{v} }
+
+// Add appends v to the values of key.
+func (h Header) Add(key, v string) {
+	k := strings.ToLower(key)
+	h[k] = append(h[k], v)
+}
+
+// Del removes key.
+func (h Header) Del(key string) { delete(h, strings.ToLower(key)) }
+
+// Clone returns a copy of h that shares no slices with it. Clone of nil is nil.
+func (h Header) Clone() Header {
+	if h == nil {
+		return nil
+	}
+	out := make(Header, len(h))
+	for k, vs := range h {
+		out[k] = append([]string(nil), vs...)
+	}
+	return out
+}
+
 // Request is one HTTP request as the worker receives it. URL is a path with an optional query
-// ("/pkg.Service/Method?x=1"); the scheme and host the page used don't matter here.
+// ("/pkg.Service/Method?x=1"); the scheme and host the page used don't matter here. Header keys
+// are lowercase when the request comes from the page.
 type Request struct {
 	Method string
 	URL    string
-	Header http.Header
+	Header Header
 	Body   []byte
+}
+
+// Path is URL without its query.
+func (r *Request) Path() string {
+	p, _, _ := strings.Cut(r.URL, "?")
+	return p
 }
 
 // Response is the handler's answer, buffered whole.
 type Response struct {
 	Status int
-	Header http.Header
+	Header Header
 	Body   []byte
 }
 
 // Do serves req in-process and returns the buffered response. An HTTP error status is a Response,
-// not an error. The error is for no handler (ErrNoHandler), a failed rebuild, an unparseable
-// request, or a handler panic, which is recovered so one bad request can't kill the worker.
+// not an error. The error is for no handler (ErrNoHandler), a failed rebuild, or a handler panic,
+// which is recovered so one bad request can't kill the worker.
 func (h *Host) Do(ctx context.Context, req Request) (Response, error) {
 	return h.DoStream(ctx, req, nil)
 }
 
-// Chunk is part of a response, sent when the handler calls Flush (http.Flusher). The first chunk
-// of a response carries its status and header; later ones carry only body.
+// Chunk is part of a response, sent when the handler calls Flush. The first chunk of a response
+// carries its status and header; later ones carry only body.
 type Chunk struct {
 	Status int
-	Header http.Header
+	Header Header
 	Body   []byte
 }
 
@@ -238,42 +309,34 @@ func (h *Host) DoStream(ctx context.Context, req Request, onChunk func(Chunk)) (
 	if handler == nil {
 		return Response{}, ErrNoHandler
 	}
-	r, err := http.NewRequestWithContext(ctx, req.Method, req.URL, bytes.NewReader(req.Body))
-	if err != nil {
-		return Response{}, err
+	if req.Header == nil {
+		req.Header = Header{}
 	}
-	r.RequestURI = req.URL
-	r.ContentLength = int64(len(req.Body))
-	for k, vs := range req.Header {
-		for _, v := range vs {
-			r.Header.Add(k, v)
-		}
-	}
-	w := &recorder{header: http.Header{}, onChunk: onChunk}
+	w := &recorder{header: Header{}, onChunk: onChunk}
 	defer func() {
 		if p := recover(); p != nil {
 			res, err = Response{}, fmt.Errorf("wasmhost: handler panicked on %s %s: %v", req.Method, req.URL, p)
 		}
 	}()
-	handler.ServeHTTP(w, r)
+	handler.ServeWasm(ctx, w, &req)
 	if w.status == 0 {
-		w.status = http.StatusOK
+		w.status = statusOK
 	}
 	return Response{Status: w.status, Header: w.header, Body: w.body.Bytes()}, nil
 }
 
-// recorder buffers a response, handing what's buffered to onChunk at each Flush when there is
-// one. httptest.ResponseRecorder would do for the buffering, but httptest registers a flag, and
-// this runs in production builds.
+const statusOK = 200
+
+// recorder buffers a response, handing what's buffered to onChunk at each Flush when there is one.
 type recorder struct {
-	header  http.Header
+	header  Header
 	status  int
 	body    bytes.Buffer
 	onChunk func(Chunk)
 	flushed bool
 }
 
-func (w *recorder) Header() http.Header { return w.header }
+func (w *recorder) Header() Header { return w.header }
 
 func (w *recorder) WriteHeader(status int) {
 	if w.status == 0 {
@@ -282,17 +345,15 @@ func (w *recorder) WriteHeader(status int) {
 }
 
 func (w *recorder) Write(b []byte) (int, error) {
-	w.WriteHeader(http.StatusOK)
+	w.WriteHeader(statusOK)
 	return w.body.Write(b)
 }
 
-// Flush sends what the handler has written since the last Flush to onChunk. Without an onChunk
-// it does nothing, and the body is buffered whole.
 func (w *recorder) Flush() {
 	if w.onChunk == nil {
 		return
 	}
-	w.WriteHeader(http.StatusOK)
+	w.WriteHeader(statusOK)
 	c := Chunk{Body: append([]byte(nil), w.body.Bytes()...)}
 	if !w.flushed {
 		c.Status, c.Header = w.status, w.header.Clone()

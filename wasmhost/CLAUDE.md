@@ -2,6 +2,7 @@
 
 Go handlers running as wasm in a Web Worker; the client side is tsappkit's `wasmhost` entry point. The guides are https://panyam.github.io/goapplib/guide/wasmhost/ and `.../guide/wasmhost-state/`.
 
+- **`wasmhost` links no `net/http`.** It costs a worker about 1.7 MB (sdl#127). `http.Handler` support lives in `httphost`, and `deps_test.go` fails if `wasmhost` starts importing `net/http`.
 - **Exports never block.** Every `<ns>.*` export copies its arguments and returns a Promise, doing the work on a goroutine (`promise()` in `js.go`). Work run inside the `js.FuncOf` callback hangs as soon as a handler waits on JS, and it hangs rather than failing, which is why `wasm-test` has `-timeout 60s`.
 - **Streaming out of a busy worker works; reaching into one doesn't.** A handler's `Flush` reaches the page mid-loop, but nothing posted to the worker (a second request, a cancel) is seen until the handler yields or returns. A lane's abort terminates the worker for that reason, and `oneShotFetch` and lanes keep a worker until its streamed body ends (`untilBodyEnds`).
 - **Worker and client ship together.** A page from one tsappkit version must load that version's `wasmhost/worker.js`. The v0.2.0 worker treats an unknown request kind as `unmount`.
