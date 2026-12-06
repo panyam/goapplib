@@ -4,7 +4,7 @@ go 1.26.9
 
 toolchain go1.27.4
 
-require github.com/panyam/s3gen v0.1.9
+require github.com/panyam/s3gen v0.1.10
 
 require (
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
@@ -23,11 +23,11 @@ require (
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.27.3 // indirect
 	github.com/morrisxyang/xreflect v0.0.0-20231001053442-6df0df9858ba // indirect
 	github.com/panyam/gocurrent v0.1.4 // indirect
-	github.com/panyam/goutils v0.1.16 // indirect
-	github.com/panyam/oneauth v0.3.28 // indirect
-	github.com/panyam/oneauth/oauth2 v0.3.28 // indirect
-	github.com/panyam/servicekit v0.2.8 // indirect
-	github.com/panyam/templar v0.1.4 // indirect
+	github.com/panyam/goutils v0.1.17 // indirect
+	github.com/panyam/oneauth v0.3.29 // indirect
+	github.com/panyam/oneauth/oauth2 v0.3.29 // indirect
+	github.com/panyam/servicekit v0.2.9 // indirect
+	github.com/panyam/templar v0.1.5 // indirect
 	github.com/radovskyb/watcher v1.0.7 // indirect
 	github.com/yuin/goldmark v1.8.2 // indirect
 	github.com/yuin/goldmark-highlighting v0.0.0-20220208100518-594be1970594 // indirect
@@ -48,7 +48,7 @@ require (
 )
 
 require (
-	github.com/panyam/goapplib v0.8.0
+	github.com/panyam/goapplib v0.8.1
 	github.com/panyam/goapplib/storage v0.8.0
 	google.golang.org/protobuf v1.36.11
 )
