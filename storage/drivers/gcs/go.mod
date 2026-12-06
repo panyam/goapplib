@@ -9,7 +9,7 @@ require (
 	github.com/fsouza/fake-gcs-server v1.56.1
 	github.com/golang-jwt/jwt/v5 v5.2.2
 	github.com/panyam/goapplib/storage v0.8.0
-	github.com/panyam/oneauth v0.3.28
+	github.com/panyam/oneauth v0.3.29
 	golang.org/x/oauth2 v0.38.0
 	google.golang.org/api v0.312.0
 )
@@ -41,7 +41,7 @@ require (
 	github.com/googleapis/gax-go/v2 v2.27.0 // indirect
 	github.com/gorilla/handlers v1.5.2 // indirect
 	github.com/gorilla/mux v1.8.1 // indirect
-	github.com/panyam/goutils v0.1.16 // indirect
+	github.com/panyam/goutils v0.1.17 // indirect
 	github.com/pkg/xattr v0.4.12 // indirect
 	github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 // indirect
 	github.com/spiffe/go-spiffe/v2 v2.8.1 // indirect

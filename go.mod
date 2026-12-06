@@ -9,10 +9,10 @@ require (
 	connectrpc.com/connect v1.19.1
 	github.com/felixge/httpsnoop v1.0.4
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.27.3
-	github.com/panyam/goutils v0.1.16
-	github.com/panyam/oneauth v0.3.28
+	github.com/panyam/goutils v0.1.17
+	github.com/panyam/oneauth v0.3.29
 	github.com/panyam/protoc-gen-dal v0.0.14
-	github.com/panyam/templar v0.1.4
+	github.com/panyam/templar v0.1.5
 	golang.org/x/oauth2 v0.36.0
 	google.golang.org/api v0.264.0
 	google.golang.org/genproto/googleapis/api v0.0.0-20260526163538-3dc84a4a5aaa

@@ -6,9 +6,9 @@ toolchain go1.27.4
 
 require (
 	github.com/golang-jwt/jwt/v5 v5.2.2
-	github.com/panyam/goutils v0.1.16
-	github.com/panyam/oneauth v0.3.28
-	github.com/panyam/oneauth/oauth2 v0.3.28
+	github.com/panyam/goutils v0.1.17
+	github.com/panyam/oneauth v0.3.29
+	github.com/panyam/oneauth/oauth2 v0.3.29
 	golang.org/x/oauth2 v0.38.0
 	gopkg.in/yaml.v3 v3.0.1
 )
