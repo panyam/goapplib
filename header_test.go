@@ -31,7 +31,7 @@ func headerData(loggedIn bool) map[string]any {
 // neither the header nor the mobile drawer links to /login or /profile.
 func TestHeaderWithoutAuthBlocksHasNoAuthLinks(t *testing.T) {
 	html := renderTestTemplate(t, "HeaderNoAuth.html", "Page", headerData(false))
-	for _, link := range []string{`href="/login"`, `href="/profile"`, `href="/auth/logout"`} {
+	for _, link := range []string{`href="/login"`, `href="/profile"`, `/auth/logout`} {
 		if strings.Contains(html, link) {
 			t.Errorf("header without auth still has %s:\n%s", link, html)
 		}
@@ -49,7 +49,7 @@ func TestHeaderDrawerDefaultAuthLinks(t *testing.T) {
 		t.Errorf("signed-out drawer has no Login link:\n%s", out)
 	}
 	in := renderTestTemplate(t, "Header.html", "HeaderActionsDrawer", headerData(true))
-	for _, link := range []string{`href="/profile"`, `href="/auth/logout"`} {
+	for _, link := range []string{`href="/profile"`, `<form method="POST" action="/auth/logout?to=/">`} {
 		if !strings.Contains(in, link) {
 			t.Errorf("signed-in drawer missing %s:\n%s", link, in)
 		}
