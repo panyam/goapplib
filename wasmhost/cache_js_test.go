@@ -56,3 +56,24 @@ func TestBrowserCacheReportsRejectionsAndStopsWaitingWhenCancelled(t *testing.T)
 		t.Fatalf("Put that never settles: %v, want the context's error", err)
 	}
 }
+
+// A seed posted to a worker's SeedHandler lands in the BrowserCache, where the worker's own code
+// finds it.
+func TestASeedRestoresIntoTheBrowserCache(t *testing.T) {
+	js.Global().Set("wasmhostCache", fakeCache())
+	defer js.Global().Delete("wasmhostCache")
+	ctx := context.Background()
+	rec := NewSeedRecorder()
+	if err := rec.Put(ctx, "board", []byte("parsed board")); err != nil {
+		t.Fatal(err)
+	}
+	h := New("seed-js")
+	h.Handle(SeedHandler(BrowserCache(), "v1"))
+	res, err := h.Do(ctx, Request{Method: "POST", URL: "/seed", Body: rec.Seed("v1")})
+	if err != nil || res.Status != 200 {
+		t.Fatalf("POST /seed = %d %q, %v", res.Status, res.Body, err)
+	}
+	if got, err := BrowserCache().Get(ctx, "board"); err != nil || string(got) != "parsed board" {
+		t.Errorf("after the seed, BrowserCache has %q, %v", got, err)
+	}
+}

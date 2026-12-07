@@ -5,7 +5,7 @@
 // worker restores; then it runs three long jobs (one with a quick query beside it, one read as a stream, one
 // aborted). After a reload, /open should restore, which run.mjs tells from a rebuild by the ingest
 // count.
-import { compileWasm, oneShotFetch, startLane, workerMemory, workerStats, type WorkerStats } from "../../../tsappkit/src/wasmhost";
+import { compileWasm, oneShotFetch, restoreSeed, startLane, workerMemory, workerStats, type WorkerStats } from "../../../tsappkit/src/wasmhost";
 
 const INGEST = { peakMB: 256, resultMB: 32 };
 const JOB_MS = 2000;
@@ -49,6 +49,20 @@ async function run() {
     f(location.origin + path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body), ...init });
   const getState = async () => (await f(location.origin + "/state")).json();
   log(`worker ready in ${Math.round(performance.now() - t0)} ms`);
+
+  // A seeded visit (goapplib issue 281) runs in a fresh browser profile, so the cache starts empty.
+  // The page posts the seed the server built to the worker, then opens the same inputs, which
+  // should restore rather than ingest. stale.seed was built under another id and is refused.
+  const seedName = new URLSearchParams(location.search).get("seed");
+  if (seedName) {
+    data.phase = "seeded";
+    const seed = await (await fetch(seedName)).arrayBuffer();
+    data.seed = await restoreSeed(f, "/seed", seed);
+    data.open = await (await post("/open", INGEST)).json();
+    data.state = await getState();
+    log(`seed ${seedName} (${mb(seed.byteLength)}): ${JSON.stringify(data.seed)}; then state ${JSON.stringify(data.state)}`);
+    return;
+  }
 
   if (sessionStorage.getItem(FLAG)) {
     data.phase = "reload";
