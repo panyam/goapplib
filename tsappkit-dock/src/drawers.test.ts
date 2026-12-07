@@ -79,7 +79,7 @@ afterEach(() => {
 describe("defaultPlacement", () => {
   it("starts a panel in its drawer, closed, and leaves the grid to the specs", () => {
     const dock = make();
-    expect(dock.where("log")).toEqual({ kind: "drawer", edge: "bottom" });
+    expect(dock.where("log")).toEqual({ kind: "drawer", edge: "bottom", drawer: "bottom" });
     expect(dock.where("diff")).toEqual({ kind: "grid" });
     expect(dock.api.getPanel("log")).toBeUndefined();
     expect(tabs("bottom")).toEqual(["log"]);
@@ -99,7 +99,7 @@ describe("place", () => {
     calls = [];
     expect(dock.place("files", { kind: "drawer", edge: "left" })).toBe(true);
     expect(calls).toEqual(["release files", "host files"]);
-    expect(dock.where("files")).toEqual({ kind: "drawer", edge: "left" });
+    expect(dock.where("files")).toEqual({ kind: "drawer", edge: "left", drawer: "left" });
     expect(dock.api.getPanel("files")).toBeUndefined();
     expect(drawerEl("left")!.contains(el)).toBe(true);
     expect(drawerEl("left")!.style.display).toBe("flex");
@@ -139,7 +139,7 @@ describe("place", () => {
     dock.toggle("files");
     expect(dock.where("files")).toBeNull();
     dock.place("files", { kind: "drawer", edge: "right" });
-    expect(dock.where("files")).toEqual({ kind: "drawer", edge: "right" });
+    expect(dock.where("files")).toEqual({ kind: "drawer", edge: "right", drawer: "right" });
     expect(dock.place("nope", { kind: "grid" })).toBe(false);
   });
 });
@@ -192,7 +192,8 @@ describe("drawers", () => {
     dock.toggle("log");
     expect(calls).toEqual(["release log"]);
     expect(dock.where("log")).toBeNull();
-    expect(drawerEl("bottom")!.style.display).toBe("none");
+    expect(drawerEl("bottom")).toBeNull();
+    expect(scrimEl("bottom")).toBeNull();
   });
 
   it("sizes a drawer from a drag on its inner edge, clamped", () => {
@@ -255,8 +256,8 @@ describe("saved drawers", () => {
     document.dispatchEvent(new MouseEvent("pointerup") as PointerEvent);
     first.dispose();
     const saved = JSON.parse(storage.data[KEY]);
-    expect(saved.v).toBe(2);
-    expect(saved.drawers.bottom.size).toBe(350);
+    expect(saved.v).toBe(3);
+    expect(saved.drawers).toMatchObject([{ id: "bottom", edge: "bottom", size: 350 }]);
     make({ storage, key: KEY });
     expect(drawerEl("bottom")!.style.height).toBe("350px");
   });
@@ -269,7 +270,7 @@ describe("saved drawers", () => {
     storage.data[KEY] = JSON.stringify({ v: 1, panels: v1.panels, layout: v1.layout });
     const dock = make({ storage, key: KEY });
     expect(dock.where("diff")).toEqual({ kind: "grid" });
-    expect(dock.where("log")).toEqual({ kind: "drawer", edge: "bottom" });
+    expect(dock.where("log")).toEqual({ kind: "drawer", edge: "bottom", drawer: "bottom" });
   });
 
   it("restores a resolved panel in the grid and drops one resolve no longer knows", () => {
@@ -293,11 +294,11 @@ describe("saved drawers", () => {
     calls = [];
     dock.reset();
     expect(dock.where("files")).toEqual({ kind: "grid" });
-    expect(dock.where("log")).toEqual({ kind: "drawer", edge: "bottom" });
+    expect(dock.where("log")).toEqual({ kind: "drawer", edge: "bottom", drawer: "bottom" });
     expect(dock.where("page:x")).toBeNull();
     expect(calls).toContain("release page:x");
     await settle();
-    expect(JSON.parse(storage.data[KEY]).drawers.bottom.panels).toEqual(["log"]);
+    expect(JSON.parse(storage.data[KEY]).drawers).toEqual([{ id: "bottom", edge: "bottom", panels: ["log"], active: "log", size: 420, open: false }]);
   });
 });
 
@@ -310,9 +311,9 @@ describe("move menus", () => {
     dock.show("files");
     const btn = dock.api.getPanel("files")!.group.element.querySelector<HTMLButtonElement>(".dock-move-btn")!;
     btn.click();
-    expect(items()).toEqual(["Float", "Move to left drawer", "Move to right drawer", "Move to top drawer", "Move to bottom drawer", "Close"]);
+    expect(items()).toEqual(["Float", "Move to Log (bottom)", "Move to left drawer", "Move to right drawer", "Move to top drawer", "New drawer on the bottom", "Close"]);
     pick("Move to right drawer");
-    expect(dock.where("files")).toEqual({ kind: "drawer", edge: "right" });
+    expect(dock.where("files")).toEqual({ kind: "drawer", edge: "right", drawer: "right" });
     expect(document.querySelector(".dock-menu")).toBeNull();
   });
 
@@ -323,6 +324,25 @@ describe("move menus", () => {
     expect(items()).toEqual(["Dock", "Float", "Move to left drawer", "Move to right drawer", "Move to top drawer", "Close"]);
     pick("Dock");
     expect(dock.where("log")).toEqual({ kind: "grid" });
+  });
+
+  it("shifts the menu left to fit when its ⋯ is near the window's right edge", () => {
+    const dock = make();
+    dock.show("log");
+    const more = drawerEl("bottom")!.querySelector<HTMLElement>('[data-panel="log"] .dock-drawer-tab-menu')!;
+    more.getBoundingClientRect = () => ({ left: window.innerWidth - 20, right: window.innerWidth, top: 10, bottom: 30, width: 20, height: 20 }) as DOMRect;
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      if (!this.classList.contains("dock-menu")) return rect.call(this);
+      const left = parseInt(this.style.left, 10);
+      return { left, right: left + 180, top: 32, bottom: 200, width: 180, height: 168 } as DOMRect;
+    };
+    try {
+      more.click();
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = rect;
+    }
+    expect(document.querySelector<HTMLElement>(".dock-menu")!.style.left).toBe(`${window.innerWidth - 184}px`);
   });
 
   it("moveMenu: false leaves dockview's headers alone", () => {
@@ -533,7 +553,7 @@ describe("saving before the first layout", () => {
     sized(container, 1200, 700);
     resizeObserved(container);
     expect(savedGrid(storage)).toMatchObject({ width: 1200, height: 700 });
-    expect(JSON.parse(storage.data[KEY]).drawers.bottom.open).toBe(true);
+    expect(JSON.parse(storage.data[KEY]).drawers[0]).toMatchObject({ id: "bottom", open: true });
   });
 
   it("doesn't save on dispose if the container never had a size", () => {
@@ -542,5 +562,258 @@ describe("saving before the first layout", () => {
     sized(container, 0, 0);
     make({ storage, key: KEY }).dispose();
     expect(storage.data[KEY]).toBe("untouched");
+  });
+});
+
+describe("several drawers on one edge (#286)", () => {
+  const PANELS: PanelDef[] = [
+    { id: "canvas", title: "Canvas" },
+    { id: "checks", title: "Checks", defaultPlacement: { kind: "drawer", edge: "right", drawer: "checks" } },
+    { id: "review", title: "Review", defaultPlacement: { kind: "drawer", edge: "right", drawer: "review" } },
+    { id: "rules", title: "Rules" },
+    { id: "lexicon", title: "Lexicon" },
+  ];
+  const rail = (over: Partial<DockOptions> = {}) => make({ panels: PANELS, defaultLayout: [{ id: "canvas" }], ...over });
+  const byId = (id: string) => container.querySelector<HTMLElement>(`.dock-drawer[data-drawer="${id}"]`);
+  const tabsOf = (id: string) => [...(byId(id)?.querySelectorAll<HTMLButtonElement>(".dock-drawer-tab") ?? [])].map((b) => b.dataset.panel);
+  const isOpen = (id: string) => byId(id)?.style.display === "flex";
+  const items = () => [...document.querySelectorAll<HTMLButtonElement>(".dock-menu .dock-menu-item")].map((b) => b.textContent);
+  const pick = (label: string) => [...document.querySelectorAll<HTMLButtonElement>(".dock-menu .dock-menu-item")].find((b) => b.textContent === label)!.click();
+
+  // jsdom has neither DragEvent nor DataTransfer, so a drag is plain Events carrying a stub.
+  const transfer = () => {
+    const data = new Map<string, string>();
+    return {
+      get types() {
+        return [...data.keys()];
+      },
+      setData: (t: string, v: string) => void data.set(t, v),
+      getData: (t: string) => data.get(t) ?? "",
+      effectAllowed: "",
+      dropEffect: "",
+    };
+  };
+  const fire = (el: Element, type: string, dt: ReturnType<typeof transfer>) => {
+    const e = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(e, "dataTransfer", { value: dt });
+    el.dispatchEvent(e);
+    return e;
+  };
+  const dragTab = (panel: string, onto: Element) => {
+    const dt = transfer();
+    fire(container.querySelector(`.dock-drawer-tab[data-panel="${panel}"]`)!, "dragstart", dt);
+    const over = fire(onto, "dragover", dt);
+    fire(onto, "drop", dt);
+    return over;
+  };
+
+  it("keeps two drawers on the right with their own tabs, and opening one closes the other", () => {
+    const dock = rail();
+    expect(tabsOf("checks")).toEqual(["checks"]);
+    expect(tabsOf("review")).toEqual(["review"]);
+    expect(dock.where("review")).toEqual({ kind: "drawer", edge: "right", drawer: "review" });
+    dock.show("checks");
+    expect([isOpen("checks"), isOpen("review")]).toEqual([true, false]);
+    dock.show("review");
+    expect([isOpen("checks"), isOpen("review")]).toEqual([false, true]);
+    expect(dock.openDrawer("checks")).toBe(true);
+    expect([isOpen("checks"), isOpen("review")]).toEqual([true, false]);
+    expect(dock.toggleDrawer("right")).toBe(false);
+    expect([isOpen("checks"), isOpen("review")]).toEqual([false, false]);
+    expect(dock.openDrawer("nope")).toBe(false);
+  });
+
+  it("leaves a drawer on another edge open", () => {
+    const dock = rail();
+    dock.place("rules", { kind: "drawer", edge: "left" });
+    dock.show("checks");
+    expect([isOpen("left"), isOpen("checks")]).toEqual([true, true]);
+  });
+
+  it("lists each edge's drawers in order, with their title, tabs and state", () => {
+    const dock = rail();
+    dock.place("rules", { kind: "drawer", edge: "right", drawer: "checks" });
+    dock.place("lexicon", { kind: "drawer", edge: "left" });
+    dock.toggleDrawer("left", false);
+    expect(dock.drawers("right")).toEqual([
+      { id: "checks", edge: "right", title: "Checks", panels: ["checks", "rules"], active: "rules", open: true, size: 420 },
+      { id: "review", edge: "right", title: "Review", panels: ["review"], active: "review", open: false, size: 420 },
+    ]);
+    expect(dock.drawers().map((d) => d.id)).toEqual(["left", "checks", "review"]);
+  });
+
+  it("makes a drawer for a new id, and removes it, reporting both, once its last panel leaves", () => {
+    const added: string[] = [];
+    const changes: string[] = [];
+    const dock = rail({
+      drawersChanged: (edge, ids) => added.push(`${edge}: ${ids.join(",")}`),
+      drawerChanged: (edge, open, active, drawer) => changes.push(`${drawer}@${edge} ${open} ${active ?? "-"}`),
+    });
+    expect(dock.place("lexicon", { kind: "drawer", edge: "right", drawer: "words" })).toBe(true);
+    expect(tabsOf("words")).toEqual(["lexicon"]);
+    expect(added).toEqual(["right: checks,review,words"]);
+    expect(changes).toEqual(["words@right true lexicon"]);
+    calls = [];
+    dock.place("lexicon", { kind: "grid" });
+    expect(calls).toEqual(["release lexicon", "host lexicon"]);
+    expect(byId("words")).toBeNull();
+    expect(dock.drawers("right").map((d) => d.id)).toEqual(["checks", "review"]);
+    expect(added).toEqual(["right: checks,review,words", "right: checks,review"]);
+    expect(changes).toEqual(["words@right true lexicon", "words@right false -"]);
+  });
+
+  it("moves a panel between two drawers on one edge through release and hostFor", () => {
+    const dock = rail();
+    calls = [];
+    dock.place("review", { kind: "drawer", edge: "right", drawer: "checks" });
+    expect(calls).toEqual(["release review", "host review"]);
+    expect(tabsOf("checks")).toEqual(["checks", "review"]);
+    expect(byId("review")).toBeNull();
+  });
+
+  it("puts a placement with no drawer id into the edge's first drawer", () => {
+    const dock = rail();
+    dock.place("rules", { kind: "drawer", edge: "right" });
+    expect(dock.where("rules")).toEqual({ kind: "drawer", edge: "right", drawer: "checks" });
+  });
+
+  it("refuses a drawer id that is on another edge", () => {
+    const dock = rail();
+    expect(dock.place("rules", { kind: "drawer", edge: "left", drawer: "checks" })).toBe(false);
+    expect(dock.where("rules")).toBeNull();
+  });
+
+  it("names each drawer in the move menu, and moves into it or into a new one", () => {
+    const dock = rail();
+    dock.show("checks");
+    byId("checks")!.querySelector<HTMLElement>('[data-panel="checks"] .dock-drawer-tab-menu')!.click();
+    expect(items()).toEqual(["Dock", "Float", "Move to Review (right)", "Move to left drawer", "Move to top drawer", "Move to bottom drawer", "Close"]);
+    document.querySelector(".dock-menu")!.remove();
+
+    dock.show("rules");
+    dock.api.getPanel("rules")!.group.element.querySelector<HTMLButtonElement>(".dock-move-btn")!.click();
+    expect(items()).toEqual([
+      "Float",
+      "Move to Checks (right)",
+      "Move to Review (right)",
+      "Move to left drawer",
+      "New drawer on the right",
+      "Move to top drawer",
+      "Move to bottom drawer",
+      "Close",
+    ]);
+    pick("Move to Checks (right)");
+    expect(tabsOf("checks")).toEqual(["checks", "rules"]);
+    expect(tabsOf("review")).toEqual(["review"]);
+
+    dock.show("lexicon");
+    dock.api.getPanel("lexicon")!.group.element.querySelector<HTMLButtonElement>(".dock-move-btn")!.click();
+    pick("New drawer on the right");
+    expect(dock.drawers("right").map((d) => [d.id, d.panels])).toEqual([
+      ["checks", ["checks", "rules"]],
+      ["review", ["review"]],
+      ["right", ["lexicon"]],
+    ]);
+  });
+
+  it("moves a tab dropped on another drawer's strip, or on a chip made a drop target", () => {
+    const dock = rail();
+    const over = dragTab("checks", byId("review")!.querySelector(".dock-drawer-tabs")!);
+    expect(over.defaultPrevented).toBe(true);
+    expect(tabsOf("review")).toEqual(["review", "checks"]);
+    expect(byId("checks")).toBeNull();
+
+    dock.place("rules", { kind: "drawer", edge: "left" });
+    const chip = document.createElement("button");
+    container.appendChild(chip);
+    const off = dock.dropTarget(chip, "left");
+    const dt = transfer();
+    fire(container.querySelector('.dock-drawer-tab[data-panel="review"]')!, "dragstart", dt);
+    fire(chip, "dragover", dt);
+    expect(chip.classList.contains("dock-drop-over")).toBe(true);
+    fire(chip, "drop", dt);
+    expect(chip.classList.contains("dock-drop-over")).toBe(false);
+    expect(dock.where("review")).toEqual({ kind: "drawer", edge: "left", drawer: "left" });
+
+    off();
+    dragTab("checks", chip);
+    expect(dock.where("checks")).toEqual({ kind: "drawer", edge: "right", drawer: "review" });
+  });
+
+  it("ignores a drag that carries no panel, and a drop on a chip whose drawer is gone", () => {
+    const dock = rail();
+    const chip = document.createElement("button");
+    container.appendChild(chip);
+    dock.dropTarget(chip, "gone");
+    expect(dragTab("checks", chip).defaultPrevented).toBe(false);
+    expect(dock.where("checks")).toEqual({ kind: "drawer", edge: "right", drawer: "checks" });
+    const strip = byId("review")!.querySelector(".dock-drawer-tabs")!;
+    expect(fire(strip, "dragover", transfer()).defaultPrevented).toBe(false);
+  });
+
+  it("cancels a bottom drawer's strip resize when the press turns into a tab drag", () => {
+    const dock = make();
+    container.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 800, right: 1000, bottom: 800, x: 0, y: 0, toJSON() {} }) as DOMRect;
+    dock.show("log");
+    const tab = drawerEl("bottom")!.querySelector<HTMLElement>('.dock-drawer-tab[data-panel="log"]')!;
+    tab.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientY: 380 }) as PointerEvent);
+    document.dispatchEvent(new MouseEvent("pointermove", { clientY: 500 }) as PointerEvent);
+    expect(drawerEl("bottom")!.style.height).toBe("300px");
+    fire(tab, "dragstart", transfer());
+    expect(drawerEl("bottom")!.style.height).toBe("420px");
+    document.dispatchEvent(new MouseEvent("pointermove", { clientY: 600 }) as PointerEvent);
+    expect(drawerEl("bottom")!.style.height).toBe("420px");
+  });
+
+  it("starts an edge's next drawer at the size its last one had", () => {
+    const dock = make();
+    container.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 800, right: 1000, bottom: 800, x: 0, y: 0, toJSON() {} }) as DOMRect;
+    dock.show("log");
+    const handle = drawerEl("bottom")!.querySelector<HTMLElement>(".dock-drawer-handle")!;
+    handle.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }) as PointerEvent);
+    document.dispatchEvent(new MouseEvent("pointermove", { clientY: 450 }) as PointerEvent);
+    document.dispatchEvent(new MouseEvent("pointerup") as PointerEvent);
+    dock.place("log", { kind: "grid" });
+    expect(drawerEl("bottom")).toBeNull();
+    dock.place("log", { kind: "drawer", edge: "bottom" });
+    expect(drawerEl("bottom")!.style.height).toBe("350px");
+  });
+
+  it("names the drawer in the Panels menu when its edge holds more than one", () => {
+    const dock = rail();
+    dock.place("rules", { kind: "drawer", edge: "left" });
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    dock.panelsMenu(host);
+    host.querySelector<HTMLButtonElement>(".dock-panels-btn")!.click();
+    const labels = [...host.querySelectorAll(".dock-panels-item")].map((b) => b.textContent);
+    expect(labels.slice(1, 4)).toEqual(["✓ Checks · right drawer (Checks)", "✓ Review · right drawer (Review)", "✓ Rules · left drawer"]);
+    host.remove();
+  });
+
+  it("saves two drawers on one edge and restores them in order, closed", () => {
+    const storage = fakeStorage();
+    const first = rail({ storage, key: KEY });
+    first.place("rules", { kind: "drawer", edge: "right", drawer: "checks" });
+    first.place("lexicon", { kind: "drawer", edge: "right", drawer: "words" });
+    first.dispose();
+    hosts = new Map();
+    const second = rail({ storage, key: KEY });
+    expect(second.drawers("right").map((d) => [d.id, d.panels, d.active, d.open])).toEqual([
+      ["checks", ["checks", "rules"], "rules", false],
+      ["review", ["review"], "review", false],
+      ["words", ["lexicon"], "lexicon", false],
+    ]);
+  });
+
+  it("restores a version 2 save as one drawer per edge", () => {
+    const storage = fakeStorage();
+    const first = make({ storage, key: KEY });
+    first.dispose();
+    const saved = JSON.parse(storage.data[KEY]);
+    storage.data[KEY] = JSON.stringify({ v: 2, panels: saved.panels, layout: saved.layout, drawers: { bottom: { panels: ["log", "page:a"], active: "page:a", size: 250 } } });
+    const dock = make({ storage, key: KEY });
+    expect(dock.drawers()).toEqual([{ id: "bottom", edge: "bottom", title: "Log", panels: ["log", "page:a"], active: "page:a", open: false, size: 250 }]);
+    expect(dock.where("page:a")).toEqual({ kind: "drawer", edge: "bottom", drawer: "bottom" });
   });
 });

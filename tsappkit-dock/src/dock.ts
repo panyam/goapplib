@@ -8,8 +8,8 @@ import type {
   IHeaderActionsRenderer,
   ITabRenderer,
 } from "dockview-core";
-import { DRAWER_DEFAULT, type DrawerEdge } from "./drawer.js";
-import { DrawerView, type DrawerConfig } from "./drawerView.js";
+import { DRAWER_DEFAULT, DRAWER_EDGES, type DrawerEdge } from "./drawer.js";
+import { DrawerView, PANEL_DRAG_TYPE, type DrawerConfig } from "./drawerView.js";
 import {
   documentTheme,
   loadLayout,
@@ -23,13 +23,27 @@ import {
   type SavedDrawers,
 } from "./layout.js";
 
-const EDGES: readonly DrawerEdge[] = ["left", "right", "top", "bottom"];
-
 /**
- * Where a panel is: a `Placement`, or a dockview popout window. Popouts come from `dock.api`, since
- * the dock doesn't place panels there itself (see the dock experiments page for why).
+ * Where a panel is: the grid, a float, a drawer, or a dockview popout window. A drawer location
+ * always names its drawer's id. Popouts come from `dock.api`, since the dock doesn't place panels
+ * there itself (see the dock experiments page for why).
  */
-export type PanelLocation = Placement | { kind: "popout" };
+export type PanelLocation = { kind: "grid" } | { kind: "float" } | { kind: "drawer"; edge: DrawerEdge; drawer: string } | { kind: "popout" };
+
+/** One drawer, as `Dock.drawers` lists it. */
+export interface DrawerInfo {
+  /** The id a `Placement` names it by. */
+  id: string;
+  edge: DrawerEdge;
+  /** Its first panel's title. The move menu names the drawer by it. */
+  title: string;
+  /** Its panels in tab order. A drawer always has at least one, since emptying it removes it. */
+  panels: string[];
+  active?: string;
+  open: boolean;
+  /** Its size as configured, saved or dragged: px, or a share of the drawer host when up to 1. */
+  size: number;
+}
 
 /** What `moved` gets besides the panel and its old and new place. */
 export interface MoveInfo {
@@ -84,12 +98,19 @@ export interface DockOptions {
    */
   moved?: (id: string, el: HTMLElement, to: PanelLocation | null, from: PanelLocation | null, info: MoveInfo) => void;
   /**
-   * Called when a drawer opens, closes, or shows a different tab, with whether it's open and its
-   * active panel afterwards. A phone page uses it to highlight the button for the panel on show.
-   * It covers the reader's taps, drags and Escape as well as `show`, `place`, `toggleDrawer` and
-   * Reset layout, and isn't called for the drawers the dock starts with.
+   * Called when a drawer opens, closes, or shows a different tab, with whether it's open, its
+   * active panel afterwards, and its id. A phone page uses it to highlight the button for the
+   * panel on show. It covers the reader's taps, drags and Escape as well as `show`, `place`,
+   * `toggleDrawer`, `openDrawer` and Reset layout, and isn't called for the drawers the dock starts
+   * with. An open drawer that is removed reports closed, with no active panel.
    */
-  drawerChanged?: (edge: DrawerEdge, open: boolean, active: string | undefined) => void;
+  drawerChanged?: (edge: DrawerEdge, open: boolean, active: string | undefined, drawer: string) => void;
+  /**
+   * Called when a drawer is added to or removed from an edge, with that edge's drawer ids in order
+   * afterwards. An app that shows a chip per drawer rebuilds that edge's chips from
+   * `dock.drawers(edge)`. It isn't called for the drawers the dock starts with.
+   */
+  drawersChanged?: (edge: DrawerEdge, drawers: string[]) => void;
   /** Where the layout is saved, usually `localStorage`. Null or absent: nothing is saved. */
   storage?: DockStorage | null;
   /** The storage key. Required with `storage`. */
@@ -101,7 +122,10 @@ export interface DockOptions {
    * and the dock follows it with no observer of its own.
    */
   theme?: () => "light" | "dark";
-  /** Each edge's drawer size and bounds. An edge left out gets the defaults from drawer.ts. */
+  /**
+   * Each edge's drawer size and bounds, shared by every drawer on that edge. An edge left out gets
+   * the defaults from drawer.ts.
+   */
   drawers?: Partial<Record<DrawerEdge, DrawerConfig>>;
   /**
    * The element drawers are laid over, and the box their sizes are measured against. Default
@@ -109,8 +133,8 @@ export interface DockOptions {
    */
   drawerHost?: HTMLElement;
   /**
-   * Whether each dockview group gets a ⋯ button with Dock, Float and the four drawers for its
-   * active panel. Default true. Drawer tabs always have one.
+   * Whether each dockview group gets a ⋯ button that moves its active panel: to Dock, Float, each
+   * drawer by its title, or a new drawer on any edge. Default true. Drawer tabs always have one.
    */
   moveMenu?: boolean;
   /**
@@ -144,10 +168,28 @@ export interface Dock {
   /** Opens a closed panel or closes an open one. False for an unknown id. */
   toggle(id: string): boolean;
   /**
-   * Opens or closes the drawer on `edge`, or flips it when `open` is absent. An empty drawer stays
-   * closed. Returns whether it's open afterwards.
+   * Opens or closes a drawer on `edge`, or flips it when `open` is absent: the edge's open drawer
+   * if it has one, otherwise its first. Returns whether it's open afterwards, and false for an edge
+   * with no drawer.
    */
   toggleDrawer(edge: DrawerEdge, open?: boolean): boolean;
+  /**
+   * Opens or closes the drawer with id `drawer`, or flips it when `open` is absent. Opening one
+   * closes the others on its edge. Returns whether it's open afterwards, and false for an unknown id.
+   */
+  openDrawer(drawer: string, open?: boolean): boolean;
+  /**
+   * The drawers on `edge` in order, or on every edge when it's absent: the edges in the order
+   * left, right, top, bottom, each in its own order. A drawer exists while it holds a panel.
+   */
+  drawers(edge?: DrawerEdge): DrawerInfo[];
+  /**
+   * Makes `el` accept a drawer tab dragged onto it, and moves the dragged panel into the drawer
+   * with id `drawer`. An app calls it on the chip it shows for that drawer. Each drawer's own tab
+   * strip already accepts one. While a tab is over `el` it carries the class `dock-drop-over`. A
+   * drop does nothing when the drawer no longer exists. Returns a function that undoes it.
+   */
+  dropTarget(el: HTMLElement, drawer: string): () => void;
   /**
    * Forgets the saved layout and applies the default one, drawers included. Panels keep their
    * `hostFor` elements.
@@ -170,9 +212,6 @@ export interface Dock {
    */
   dispose(): void;
 }
-
-const placementLabel = (p: PanelLocation | null): string =>
-  !p || p.kind === "grid" ? "" : p.kind === "drawer" ? ` · ${p.edge} drawer` : ` · ${p.kind}`;
 
 const TOWARD_EDGE: Record<DrawerEdge, PanelPosition["direction"]> = { left: "left", right: "right", top: "above", bottom: "below" };
 
@@ -199,7 +238,10 @@ export function createDock(opts: DockOptions): Dock {
   const specs = Array.isArray(opts.defaultLayout) ? (opts.defaultLayout as readonly PanelSpec[]) : null;
   const cleanups: (() => void)[] = [];
   const drawerHost = opts.drawerHost ?? container;
-  const drawers = new Map<DrawerEdge, DrawerView>();
+  // Every drawer, in the order it was made. Each edge's drawers keep their order within this list.
+  const drawers: DrawerView[] = [];
+  // The size the last drawer removed from an edge had, for the next one made there.
+  const edgeSize = new Map<DrawerEdge, number>();
   let disposed = false;
   // Set while the dock rebuilds itself, so the drawers' change hooks don't save a half-built state.
   let quiet = 0;
@@ -234,11 +276,13 @@ export function createDock(opts: DockOptions): Dock {
 
   // ---- where panels are ----
 
-  const drawerWith = (id: string): DrawerView | undefined => [...drawers.values()].find((d) => d.has(id));
+  const drawerWith = (id: string): DrawerView | undefined => drawers.find((d) => d.has(id));
+  const drawerById = (id: string): DrawerView | undefined => drawers.find((d) => d.id === id);
+  const drawersOn = (edge: DrawerEdge): DrawerView[] => drawers.filter((d) => d.edge === edge);
 
   const where = (id: string): PanelLocation | null => {
     const d = drawerWith(id);
-    if (d) return { kind: "drawer", edge: d.edge };
+    if (d) return { kind: "drawer", edge: d.edge, drawer: d.id };
     const panel = api.getPanel(id);
     if (!panel) return null;
     const type = panel.group.api.location.type;
@@ -248,27 +292,95 @@ export function createDock(opts: DockOptions): Dock {
   const elementOf = (id: string): HTMLElement | undefined =>
     drawerWith(id)?.elementOf(id) ?? (api.getPanel(id)?.view.content.element as HTMLElement | undefined);
 
-  const same = (a: PanelLocation | null, b: Placement): boolean =>
-    !!a && a.kind === b.kind && (a.kind !== "drawer" || (b.kind === "drawer" && a.edge === b.edge));
+  // A Placement after its drawer is resolved: every drawer target carries the id it goes to.
+  type Target = { kind: "grid" } | { kind: "float" } | { kind: "drawer"; edge: DrawerEdge; drawer: string };
+
+  const same = (a: PanelLocation | null, b: Target): boolean =>
+    !!a && a.kind === b.kind && (a.kind !== "drawer" || (b.kind === "drawer" && a.drawer === b.drawer));
 
   // ---- drawers ----
 
-  const drawer = (edge: DrawerEdge): DrawerView => {
-    let d = drawers.get(edge);
+  // A fresh drawer id for `edge`: the edge's own name while no drawer has it, then edge-2, edge-3.
+  const newDrawerId = (edge: DrawerEdge): string => {
+    if (!drawerById(edge)) return edge;
+    let n = 2;
+    while (drawerById(`${edge}-${n}`)) n++;
+    return `${edge}-${n}`;
+  };
+
+  // Resolves a placement's drawer: the named one, or the edge's first, or a new id for the edge.
+  // Null when the named drawer is on another edge.
+  const resolveTarget = (target: Placement): Target | null => {
+    if (target.kind !== "drawer") return target;
+    if (target.drawer) {
+      const d = drawerById(target.drawer);
+      return d && d.edge !== target.edge ? null : { kind: "drawer", edge: target.edge, drawer: target.drawer };
+    }
+    return { kind: "drawer", edge: target.edge, drawer: drawersOn(target.edge)[0]?.id ?? newDrawerId(target.edge) };
+  };
+
+  const drawer = (id: string, edge: DrawerEdge): DrawerView => {
+    let d = drawerById(id);
     if (!d) {
       if (doc.defaultView?.getComputedStyle(drawerHost).position === "static") drawerHost.style.position = "relative";
-      d = new DrawerView(edge, drawerHost, opts.drawers?.[edge] ?? {}, { changed: () => changed(), menu: (anchor, id) => moveMenu(anchor, id) });
-      drawers.set(edge, d);
+      const config = opts.drawers?.[edge] ?? {};
+      const made: DrawerView = new DrawerView(id, edge, drawerHost, config, edgeSize.get(edge) ?? config.size ?? DRAWER_DEFAULT, {
+        changed: () => drawerChanged(made),
+        opening: () => {
+          for (const other of drawersOn(edge)) if (other !== made) other.setOpen(false, false);
+        },
+        menu: (anchor, panel) => moveMenu(anchor, panel),
+      });
+      acceptDrops(made.tabStrip, id);
+      drawers.push(made);
+      d = made;
     }
     return d;
   };
 
-  const drawerStates = (): SavedDrawers => {
-    const out: SavedDrawers = {};
-    // A drawer is saved once it has held a panel or been resized, so an empty one keeps its size.
-    for (const [edge, d] of drawers) if (d.ids.length || d.size !== (opts.drawers?.[edge]?.size ?? DRAWER_DEFAULT)) out[edge] = d.state();
-    return out;
+  // A drawer's change hook. A drawer that lost its last panel is removed before anything is saved
+  // or reported, so neither sees an empty drawer.
+  const drawerChanged = (d: DrawerView): void => {
+    if (!d.ids.length && drawers.includes(d)) {
+      drawers.splice(drawers.indexOf(d), 1);
+      edgeSize.set(d.edge, d.size);
+      d.dispose();
+    }
+    changed();
   };
+
+  const drawerStates = (): SavedDrawers => drawers.map((d) => ({ id: d.id, edge: d.edge, ...d.state() }));
+
+  const info = (d: DrawerView): DrawerInfo => ({ id: d.id, edge: d.edge, title: d.title, panels: d.ids, active: d.active, open: d.open, size: d.size });
+
+  // Drops of a drawer tab onto `el` move the tab's panel into the drawer with id `target`.
+  function acceptDrops(el: HTMLElement, target: string): () => void {
+    const carries = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes(PANEL_DRAG_TYPE);
+    const over = (e: DragEvent): void => {
+      if (!carries(e) || !drawerById(target)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+      el.classList.add("dock-drop-over");
+    };
+    const leaveEl = (): void => el.classList.remove("dock-drop-over");
+    const drop = (e: DragEvent): void => {
+      el.classList.remove("dock-drop-over");
+      const d = drawerById(target);
+      const panel = e.dataTransfer?.getData(PANEL_DRAG_TYPE);
+      if (!carries(e) || !d || !panel) return;
+      e.preventDefault();
+      place(panel, { kind: "drawer", edge: d.edge, drawer: d.id });
+    };
+    el.addEventListener("dragover", over);
+    el.addEventListener("dragleave", leaveEl);
+    el.addEventListener("drop", drop);
+    return () => {
+      el.removeEventListener("dragover", over);
+      el.removeEventListener("dragleave", leaveEl);
+      el.removeEventListener("drop", drop);
+      leaveEl();
+    };
+  }
 
   // ---- moving panels ----
 
@@ -300,9 +412,9 @@ export function createDock(opts: DockOptions): Dock {
     });
   };
 
-  const enter = (id: string, target: Placement): void => {
+  const enter = (id: string, target: Target): void => {
     if (target.kind === "drawer") {
-      drawer(target.edge).add(id, defOf(id)!.title, hostFor(id));
+      drawer(target.drawer, target.edge).add(id, defOf(id)!.title, hostFor(id));
       return;
     }
     if (!api.getPanel(id)) addToGrid(id);
@@ -343,18 +455,19 @@ export function createDock(opts: DockOptions): Dock {
     changed();
   };
 
-  const place = (id: string, target: Placement): boolean => {
-    if (!defOf(id)) return false;
+  const place = (id: string, placement: Placement): boolean => {
+    const target = resolveTarget(placement);
+    if (!defOf(id) || !target) return false;
     batch(() => placeNow(id, target));
     return true;
   };
 
-  const placeNow = (id: string, target: Placement): void => {
+  const placeNow = (id: string, target: Target): void => {
     const now = where(id);
     if (!same(now, target)) {
       if (now?.kind === "drawer" && target.kind === "grid") {
         // Docking from a drawer puts the panel where the drawer was: on its edge, at its size.
-        const size = drawer(now.edge).pixels;
+        const size = drawerById(now.drawer)!.pixels;
         leave(id);
         addToGrid(id, { direction: TOWARD_EDGE[now.edge] });
         const horizontal = now.edge === "left" || now.edge === "right";
@@ -373,7 +486,7 @@ export function createDock(opts: DockOptions): Dock {
     const def = defOf(id);
     if (!def) return false;
     batch(() => {
-      if (!where(id)) enter(id, def.defaultPlacement ?? { kind: "grid" });
+      if (!where(id)) enterDefault(id);
       reveal(id);
     });
     return true;
@@ -387,6 +500,12 @@ export function createDock(opts: DockOptions): Dock {
   };
 
   // ---- default layout, restore, reset ----
+
+  // Opens a closed panel at its defaultPlacement, or in the grid when that names a drawer on
+  // another edge.
+  const enterDefault = (id: string): void => {
+    enter(id, resolveTarget(defOf(id)!.defaultPlacement ?? { kind: "grid" }) ?? { kind: "grid" });
+  };
 
   const applyDefault = (): void => {
     const elsewhere = (def?: PanelDef) => !!def?.defaultPlacement && def.defaultPlacement.kind === "drawer";
@@ -403,32 +522,28 @@ export function createDock(opts: DockOptions): Dock {
     for (const def of panels) {
       const p = def.defaultPlacement;
       if (!p || p.kind === "grid") continue;
-      if (p.kind === "drawer" && !where(def.id)) enter(def.id, p);
+      if (p.kind === "drawer" && !where(def.id)) enterDefault(def.id);
       if (p.kind === "float" && (where(def.id)?.kind ?? "grid") === "grid") enter(def.id, p);
     }
   };
 
+  // Emptying each drawer removes it. Reset starts each edge's next drawer at its configured size.
   const clearDrawers = (): void => {
-    for (const d of drawers.values()) {
-      for (const id of d.ids) leave(id);
-      d.setOpen(false, false);
-      d.setSize(opts.drawers?.[d.edge]?.size ?? DRAWER_DEFAULT, false);
-    }
+    for (const d of [...drawers]) for (const id of d.ids) leave(id);
+    edgeSize.clear();
   };
 
   const restoreDrawers = (saved: SavedDrawers): void => {
-    for (const edge of EDGES) {
-      const s = saved[edge];
-      if (!s) continue;
-      const d = drawer(edge);
+    for (const s of saved) {
+      const panels = s.panels.filter((id) => defOf(id) && !where(id));
+      // A saved drawer whose panels are all gone has nothing to show, so it isn't made.
+      if (!panels.length || (drawerById(s.id) && drawerById(s.id)!.edge !== s.edge)) continue;
+      const d = drawer(s.id, s.edge);
       if (typeof s.size === "number" && s.size > 0) d.setSize(s.size, false);
-      for (const id of Array.isArray(s.panels) ? s.panels : []) {
-        const def = defOf(id);
-        if (def && !where(id)) d.add(id, def.title, hostFor(id));
-      }
+      for (const id of panels) d.add(id, defOf(id)!.title, hostFor(id));
       if (s.active) d.activate(s.active, false);
       // A drawer is somewhere a reader visits and leaves, so a fresh page starts with it closed.
-      if (s.open && opts.drawers?.[edge]?.restoreOpen) d.setOpen(true, false);
+      if (s.open && opts.drawers?.[s.edge]?.restoreOpen) d.setOpen(true, false);
     }
   };
 
@@ -443,7 +558,7 @@ export function createDock(opts: DockOptions): Dock {
       for (const panel of [...api.panels]) if (!defOf(panel.id)) api.removePanel(panel);
       restoreDrawers(saved.drawers);
       for (const id of panelsToReconcile(saved.savedPanels, panels)) {
-        if (!where(id)) enter(id, byId.get(id)!.defaultPlacement ?? { kind: "grid" });
+        if (!where(id)) enterDefault(id);
       }
     } catch (err) {
       console.warn("tsappkit-dock: saved layout rejected, using the default", err);
@@ -462,15 +577,17 @@ export function createDock(opts: DockOptions): Dock {
   // What `moved` compares against: each panel's last place, element and document.
   const seen = new Map<string, { at: PanelLocation | null; el?: HTMLElement; doc?: Document }>();
   const key0 = (p: PanelLocation | null) => JSON.stringify(p);
-  // What `drawerChanged` compares against: each drawer's last "open active".
-  const drawerSeen = new Map<DrawerEdge, string>();
+  // What `drawerChanged` compares against: each drawer's edge and last "open active".
+  const drawerSeen = new Map<string, { edge: DrawerEdge; state: string }>();
+  // What `drawersChanged` compares against: each edge's drawer ids.
+  const edgeSeen = new Map<DrawerEdge, string>();
 
   // Compares every panel's place and document with the last ones seen, and calls `moved` for each
   // that differs. Running it after every change, whatever made it, catches moves made through
   // dock.api and by dockview itself as well as the dock's own.
   const sync = (notify = true): void => {
     if (disposed || quiet) return;
-    const ids = new Set([...panels.map((p) => p.id), ...api.panels.map((p) => p.id), ...[...drawers.values()].flatMap((d) => d.ids), ...seen.keys()]);
+    const ids = new Set([...panels.map((p) => p.id), ...api.panels.map((p) => p.id), ...drawers.flatMap((d) => d.ids), ...seen.keys()]);
     for (const id of ids) {
       if (!defOf(id)) continue;
       const at = where(id);
@@ -482,11 +599,23 @@ export function createDock(opts: DockOptions): Dock {
       if (key0(at) === key0(prev?.at ?? null) && doc === prev?.doc) continue;
       opts.moved(id, el, at, prev?.at ?? null, { documentChanged: !!prev?.doc && doc !== prev.doc });
     }
-    for (const [edge, d] of drawers) {
+    for (const [id, was] of [...drawerSeen]) {
+      if (drawerById(id)) continue;
+      drawerSeen.delete(id);
+      if (notify && was.state !== "false ") opts.drawerChanged?.(was.edge, false, undefined, id);
+    }
+    for (const d of drawers) {
       const now = `${d.open} ${d.active ?? ""}`;
-      const before = drawerSeen.get(edge) ?? "false ";
-      drawerSeen.set(edge, now);
-      if (notify && now !== before) opts.drawerChanged?.(edge, d.open, d.active);
+      const before = drawerSeen.get(d.id)?.state ?? "false ";
+      drawerSeen.set(d.id, { edge: d.edge, state: now });
+      if (notify && now !== before) opts.drawerChanged?.(d.edge, d.open, d.active, d.id);
+    }
+    for (const edge of DRAWER_EDGES) {
+      const ids = drawersOn(edge).map((d) => d.id);
+      const now = ids.join("\n");
+      const before = edgeSeen.get(edge) ?? "";
+      edgeSeen.set(edge, now);
+      if (notify && now !== before) opts.drawersChanged?.(edge, ids);
     }
   };
 
@@ -570,7 +699,7 @@ export function createDock(opts: DockOptions): Dock {
   const escape = (e: KeyboardEvent): void => {
     if (e.key !== "Escape") return;
     closeMenu();
-    for (const d of drawers.values()) d.setOpen(false);
+    for (const d of drawers) d.setOpen(false);
   };
   doc.addEventListener("keydown", escape);
   cleanups.push(() => doc.removeEventListener("keydown", escape));
@@ -590,17 +719,24 @@ export function createDock(opts: DockOptions): Dock {
 
   const moveItems = (id: string): [string, Placement | null][] => {
     const now = where(id);
+    const from = now?.kind === "drawer" ? drawerById(now.drawer) : undefined;
     const items: [string, Placement | null][] = [];
     if (now?.kind !== "grid") items.push(["Dock", { kind: "grid" }]);
     if (now?.kind !== "float") items.push(["Float", { kind: "float" }]);
-    for (const edge of EDGES) {
-      if (!(now?.kind === "drawer" && now.edge === edge)) items.push([`Move to ${edge} drawer`, { kind: "drawer", edge }]);
+    for (const edge of DRAWER_EDGES) {
+      for (const d of drawersOn(edge)) if (d !== from) items.push([`Move to ${d.title} (${edge})`, { kind: "drawer", edge, drawer: d.id }]);
+    }
+    for (const edge of DRAWER_EDGES) {
+      // A panel alone in a drawer on this edge would only swap that drawer for an identical one.
+      if (from?.edge === edge && from.ids.length === 1) continue;
+      items.push([drawersOn(edge).length ? `New drawer on the ${edge}` : `Move to ${edge} drawer`, { kind: "drawer", edge, drawer: newDrawerId(edge) }]);
     }
     items.push(["Close", null]);
     return items;
   };
 
-  // The ⋯ menu for one panel: Dock, Float, the four drawers and Close, leaving out where it is.
+  // The ⋯ menu for one panel: Dock, Float, each other drawer, a new drawer per edge and Close,
+  // leaving out where it is.
   const moveMenu = (anchor: HTMLElement, id: string): void => {
     closeMenu();
     const list = doc.createElement("div");
@@ -623,6 +759,9 @@ export function createDock(opts: DockOptions): Dock {
       list.appendChild(b);
     }
     doc.body.appendChild(list);
+    // A ⋯ near the window's right edge would push the menu off-screen, so it shifts left to fit.
+    const over = list.getBoundingClientRect().right - (doc.defaultView?.innerWidth ?? Infinity);
+    if (over > 0) list.style.left = `${Math.max(0, Math.round(r.left - over - 4))}px`;
     menu = list;
   };
 
@@ -673,8 +812,15 @@ export function createDock(opts: DockOptions): Dock {
       return b;
     };
     const rebuild = (): void => {
-      const open = new Set([...api.panels.map((p) => p.id), ...[...drawers.values()].flatMap((d) => d.ids)]);
+      const open = new Set([...api.panels.map((p) => p.id), ...drawers.flatMap((d) => d.ids)]);
       const listed = [...panels, ...[...open].filter((id) => !byId.has(id)).map((id) => defOf(id)).filter((d): d is PanelDef => !!d)];
+      // A drawer is named by its title too when its edge holds more than one.
+      const placementLabel = (p: PanelLocation | null): string => {
+        if (!p || p.kind === "grid") return "";
+        if (p.kind !== "drawer") return ` · ${p.kind}`;
+        const title = drawersOn(p.edge).length > 1 ? ` (${drawerById(p.drawer)?.title})` : "";
+        return ` · ${p.edge} drawer${title}`;
+      };
       list.replaceChildren(
         ...listed.map((def) => {
           const at = where(def.id);
@@ -711,10 +857,25 @@ export function createDock(opts: DockOptions): Dock {
     where,
     toggle,
     toggleDrawer(edge, open) {
-      const d = drawers.get(edge);
+      const on = drawersOn(edge);
+      const d = on.find((x) => x.open) ?? on[0];
       if (!d) return false;
       d.setOpen(open ?? !d.open);
       return d.open;
+    },
+    openDrawer(id, open) {
+      const d = drawerById(id);
+      if (!d) return false;
+      d.setOpen(open ?? !d.open);
+      return d.open;
+    },
+    drawers(edge) {
+      return (edge ? drawersOn(edge) : DRAWER_EDGES.flatMap(drawersOn)).map(info);
+    },
+    dropTarget(el, id) {
+      const off = acceptDrops(el, id);
+      cleanups.push(off);
+      return off;
     },
     reset,
     applyTheme,
@@ -725,7 +886,7 @@ export function createDock(opts: DockOptions): Dock {
       save();
       disposed = true;
       for (const c of cleanups.splice(0)) c();
-      for (const d of drawers.values()) {
+      for (const d of [...drawers]) {
         for (const id of d.ids) {
           const el = d.remove(id);
           if (el) release?.(id, el);

@@ -1,6 +1,6 @@
 # tsappkit-dock
 
-`@panyam/tsappkit-dock`: `createDock` over dockview-core, the saved layout with reconcile and prune, theme, drawers on four edges, `place`, and the `moved` hook (#133, #142). The pure halves (`layout.ts`, `drawer.ts`) need no DOM. `drawerView.ts` is the drawer element, and `dock.ts` is the dockview glue that moves panels between the grid, floats and drawers.
+`@panyam/tsappkit-dock`: `createDock` over dockview-core, the saved layout with reconcile and prune, theme, drawers on four edges (several per edge, by id, #286), `place`, and the `moved` hook (#133, #142). The pure halves (`layout.ts`, `drawer.ts`) need no DOM. `drawerView.ts` is the drawer element, and `dock.ts` is the dockview glue that moves panels between the grid, floats and drawers.
 
 - Tests run against a real dockview-core in jsdom, with `ResizeObserver` stubbed in `vitest.setup.ts`, so nothing has a size. Check geometry in a browser, not here.
 - dockview reports layout changes a microtask late (`AsapEvent`). A test that reads storage after a change awaits first (`settle()` in `dock.test.ts`). `createDock` saves once after restore and again in `dispose` for the same reason.
@@ -13,3 +13,5 @@
 - `moved` comes from `sync()`, which compares each panel's place and document with the last ones seen, after every layout change and every drawer change. `place`, `show` and `toggle` run under `batch()` (the `quiet` counter), so a move that passes through closed reports once. jsdom can't make a popout; the docsite lab's `dock-popout` demo checks `moved` and `where()` on real popouts.
 - Grid placement picks only visible grid groups (`addToGrid`). While a group is popped out, dockview keeps a hidden placeholder for it in the grid, and `api.groups` lists it with location `grid`. A panel tabbed into it gets a 0 px column (#142). The lab's `back-size` row catches it.
 - A drawer's drag closes it below half of `min`, or on a flick (`closesOnRelease`). Only `pointerType` touch or pen flicks. A bare `MouseEvent` in a test has no `pointerType`, and when it counted as a finger, a one-step 450 px move read as a flick on CI and closed the drawer, while it passed locally with equal timestamps (#145). A test that wants a flick sets `pointerType` and `timeStamp` with `Object.defineProperty` (`drawers.test.ts`).
+- A drawer exists only while it holds a panel. `drawerChanged` in `dock.ts` removes an emptied drawer before it saves or reports anything, so no hook ever sees an empty drawer. Opening a drawer closes the others on its edge through `DrawerView`'s `opening` hook.
+- jsdom has neither `DragEvent` nor `DataTransfer`. `drawers.test.ts` dispatches plain `Event`s with a stub `dataTransfer`, and the docsite's `dock-rail` demo checks the drags in Chromium.

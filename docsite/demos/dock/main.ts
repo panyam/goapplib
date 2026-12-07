@@ -221,9 +221,9 @@ async function selfCheck(): Promise<void> {
   check(!el.querySelector('figure.demo[data-demo="dock"]'), "the page's own dock demo was left out");
 
   for (const target of [
-    { kind: "drawer", edge: "bottom" },
+    { kind: "drawer", edge: "bottom", drawer: "bottom" },
     { kind: "float" },
-    { kind: "drawer", edge: "left" },
+    { kind: "drawer", edge: "left", drawer: "left" },
     { kind: "grid" },
   ] as const) {
     dock.place(first, target);

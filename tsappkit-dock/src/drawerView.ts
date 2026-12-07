@@ -1,8 +1,9 @@
-// The drawer element: one per edge, laid over the dock with a scrim behind it. It holds the panels
-// placed in it as tabs, and dock.ts moves their elements in and out. Styles are inline and minimal
+// The drawer element: one per drawer, laid over the dock with a scrim behind it. An edge can hold
+// several, and dock.ts keeps one of them open at a time. A drawer holds the panels placed in it as
+// tabs, and dock.ts moves their elements in and out. Styles are inline and minimal
 // (position, size, the scrim), so a drawer works with no CSS; everything else hangs off the
 // dock-drawer-* classes for the app to style.
-import { closesOnRelease, drawerPixels, DRAWER_DEFAULT, DRAWER_MIN, type DrawerBounds, type DrawerEdge } from "./drawer.js";
+import { closesOnRelease, drawerPixels, DRAWER_MIN, type DrawerBounds, type DrawerEdge } from "./drawer.js";
 
 /** What one drawer saves: its panels in tab order, the active one, its size, and whether it's open. */
 export interface DrawerState {
@@ -12,12 +13,16 @@ export interface DrawerState {
   open?: boolean;
 }
 
-/** Per-edge drawer settings for `createDock`. */
+/** The `DataTransfer` type a drawer tab's drag carries, with the panel id as its data. */
+export const PANEL_DRAG_TYPE = "application/x-tsappkit-dock-panel";
+
+/** Per-edge drawer settings for `createDock`. Every drawer on the edge uses them. */
 export interface DrawerConfig extends DrawerBounds {
   /**
    * The size when nothing is saved. Over 1 it's px. Up to 1 it's a share of the drawer host on
    * the drawer's axis, so `0.65` makes a bottom sheet 65 percent of the dock's height. Default
-   * `DRAWER_DEFAULT`.
+   * `DRAWER_DEFAULT`. A drawer made on an edge after the last one there was removed starts at
+   * the size that one had, until the page reloads.
    */
   size?: number;
   /**
@@ -36,6 +41,7 @@ export interface DrawerConfig extends DrawerBounds {
 
 interface Tab {
   id: string;
+  title: string;
   el: HTMLElement;
   button: HTMLButtonElement;
 }
@@ -64,18 +70,23 @@ export class DrawerView {
   private activeId?: string;
   private isOpen = false;
   private px: number;
+  // Undoes a tab-strip resize that hasn't finished, when the press turns into a tab drag instead.
+  private abortDrag?: () => void;
 
   constructor(
+    readonly id: string,
     readonly edge: DrawerEdge,
     private readonly host: HTMLElement,
     private readonly config: DrawerConfig,
+    size: number,
     private readonly hooks: {
       changed: () => void;
+      opening: () => void;
       menu: (anchor: HTMLElement, id: string) => void;
     },
   ) {
     const doc = host.ownerDocument;
-    this.px = config.size ?? DRAWER_DEFAULT;
+    this.px = size;
 
     this.scrim = doc.createElement("div");
     this.scrim.className = `dock-drawer-scrim dock-drawer-scrim-${edge}`;
@@ -85,6 +96,7 @@ export class DrawerView {
     this.root = doc.createElement("aside");
     this.root.className = `dock-drawer dock-drawer-${edge}`;
     this.root.dataset.edge = edge;
+    this.root.dataset.drawer = id;
     Object.assign(this.root.style, {
       position: "absolute",
       zIndex: Z_DRAWER,
@@ -134,6 +146,11 @@ export class DrawerView {
     return this.tabs.map((t) => t.id);
   }
 
+  /** The first panel's title, which names the drawer in the move menu. */
+  get title(): string {
+    return this.tabs[0]?.title ?? "";
+  }
+
   get active(): string | undefined {
     return this.activeId;
   }
@@ -171,6 +188,12 @@ export class DrawerView {
     button.className = "dock-drawer-tab";
     button.setAttribute("role", "tab");
     button.dataset.panel = id;
+    button.draggable = true;
+    button.addEventListener("dragstart", (e) => {
+      this.abortDrag?.();
+      e.dataTransfer?.setData(PANEL_DRAG_TYPE, id);
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+    });
     const label = doc.createElement("span");
     label.textContent = title;
     const more = doc.createElement("span");
@@ -186,7 +209,7 @@ export class DrawerView {
     this.tabStrip.appendChild(button);
     el.style.display = "none";
     this.body.appendChild(el);
-    this.tabs.push({ id, el, button });
+    this.tabs.push({ id, title, el, button });
     if (!this.activeId) this.activate(id, false);
     this.hooks.changed();
   }
@@ -224,6 +247,7 @@ export class DrawerView {
   setOpen(open: boolean, notify = true): void {
     const show = open && this.tabs.length > 0;
     if (show === this.isOpen) return;
+    if (show) this.hooks.opening();
     this.isOpen = show;
     this.root.style.display = show ? "flex" : "none";
     this.scrim.style.display = show ? "block" : "none";
@@ -306,10 +330,21 @@ export class DrawerView {
       const slide = Math.max(0, px - fromEdge);
       this.root.style.transform = slide > 0 ? `translate${horizontal ? "X" : "Y"}(${toward * slide}px)` : "";
     };
-    const end = (ev: PointerEvent): void => {
+    const stop = (): void => {
       doc.removeEventListener("pointermove", move);
       doc.removeEventListener("pointerup", end);
       doc.removeEventListener("pointercancel", end);
+      this.abortDrag = undefined;
+    };
+    this.abortDrag = () => {
+      stop();
+      if (!dragging) return;
+      this.root.classList.remove("dock-drawer-resizing");
+      this.root.style.transform = "";
+      this.setSize(before, false);
+    };
+    const end = (ev: PointerEvent): void => {
+      stop();
       if (!dragging) return;
       this.root.classList.remove("dock-drawer-resizing");
       this.root.style.transform = "";
