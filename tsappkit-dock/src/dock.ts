@@ -891,7 +891,7 @@ export function createDock(opts: DockOptions): Dock {
           const el = d.remove(id);
           if (el) release?.(id, el);
         }
-        d.dispose();
+        d.dispose(true);
       }
       component.dispose();
     },

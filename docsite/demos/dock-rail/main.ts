@@ -6,7 +6,7 @@ import "dockview/dist/styles/dockview.css";
 import "../_dock/style.css";
 import { createDock, type DockStorage, type PanelDef } from "../../../tsappkit-dock/src";
 import { failed, ready } from "../_lib/frame";
-import { hostFor as fixture, results, sleep } from "../_dock/fixtures";
+import { hostFor as fixture, results, still } from "../_dock/fixtures";
 
 const container = document.getElementById("dock")!;
 const rail = document.getElementById("rail")!;
@@ -78,7 +78,7 @@ const chip = (id: string) => rail.querySelector<HTMLButtonElement>(`.chip[data-d
 const chipIds = () => [...rail.querySelectorAll<HTMLElement>(".chip")].map((c) => c.dataset.drawer).join(",");
 const drawerEl = (id: string) => container.querySelector<HTMLElement>(`.dock-drawer[data-drawer="${id}"]`);
 const tabs = (id: string) => [...(drawerEl(id)?.querySelectorAll<HTMLElement>(".dock-drawer-tab") ?? [])].map((t) => t.dataset.panel).join(",");
-const isOpen = (id: string) => drawerEl(id)?.style.display === "flex";
+const isOpen = (id: string) => drawerEl(id)?.dataset.open === "true";
 
 async function menu(id: string, label: string): Promise<boolean> {
   // A group's ⋯ moves the group's active panel, so the panel comes to the front first.
@@ -90,10 +90,10 @@ async function menu(id: string, label: string): Promise<boolean> {
       ? drawerEl(where.drawer)!.querySelector<HTMLElement>(`[data-panel="${id}"] .dock-drawer-tab-menu`)
       : dock.api.getPanel(id)!.group.element.querySelector<HTMLElement>(".dock-move-btn");
   anchor!.click();
-  await sleep(30);
+  await still();
   const item = [...document.querySelectorAll<HTMLButtonElement>(".dock-menu-item")].find((b) => b.textContent === label);
   item?.click();
-  await sleep(30);
+  await still();
   return !!item;
 }
 
@@ -115,12 +115,16 @@ async function run(): Promise<string[]> {
 
   check("chips", "Checks and Review start as two chips", chipIds() === "checks,review", chipIds());
   chip("checks")!.click();
-  await sleep(30);
+  check("slide", "The drawer slides in from the right edge", drawerEl("checks")!.getAnimations().length === 1);
+  await still();
   check("open", "The Checks chip opens its own drawer, with one tab", isOpen("checks") && !isOpen("review") && tabs("checks") === "checks");
   chip("review")!.click();
-  await sleep(30);
+  await still();
   check("one-open", "The Review chip opens Review and closes Checks", isOpen("review") && !isOpen("checks"));
   dock.openDrawer("review", false);
+  check("slide-out", "Closing leaves the drawer on screen while it slides out", drawerEl("review")!.style.display === "flex" && !isOpen("review"));
+  await still();
+  check("closed", "Then it's gone", drawerEl("review")!.style.display === "none");
 
   check("menu-into", "The ⋯ menu moves Rules into the Checks drawer", await menu("rules", "Move to Checks (right)"));
   check("menu-tabs", "Rules is a tab beside Checks, and Review is unchanged", tabs("checks") === "checks,rules" && tabs("review") === "review", `${tabs("checks")} / ${tabs("review")}`);
@@ -129,7 +133,7 @@ async function run(): Promise<string[]> {
   check("third", "That adds a third chip", chipIds() === "checks,review,right", chipIds());
 
   drag("checks", chip("review")!);
-  await sleep(30);
+  await still();
   check("drop", "A Checks tab dragged onto the Review chip moves there", tabs("review") === "review,checks" && tabs("checks") === "rules", `${tabs("review")} / ${tabs("checks")}`);
 
   await menu("lexicon", "Dock");

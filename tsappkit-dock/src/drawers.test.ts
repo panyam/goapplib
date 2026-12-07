@@ -817,3 +817,115 @@ describe("several drawers on one edge (#286)", () => {
     expect(dock.where("page:a")).toEqual({ kind: "drawer", edge: "bottom", drawer: "bottom" });
   });
 });
+
+describe("drawer animation", () => {
+  type Fake = { el: Element; frames: Keyframe[]; options: KeyframeAnimationOptions; finish: () => void; cancel: () => void; cancelled: boolean };
+  let runs: Fake[];
+  const proto = HTMLElement.prototype as unknown as { animate?: unknown };
+
+  // jsdom has no Web Animations API, so a stub records each animation and finishes it on demand.
+  beforeEach(() => {
+    runs = [];
+    proto.animate = function (this: Element, frames: Keyframe[], options: KeyframeAnimationOptions) {
+      let done!: () => void;
+      const finished = new Promise<void>((r) => (done = r));
+      const run: Fake & { onfinish: (() => void) | null; finished: Promise<void> } = {
+        el: this,
+        frames,
+        options,
+        cancelled: false,
+        onfinish: null,
+        finished,
+        finish: () => {
+          run.onfinish?.();
+          done();
+        },
+        cancel: () => {
+          run.cancelled = true;
+        },
+      };
+      runs.push(run);
+      return run;
+    };
+  });
+  afterEach(() => {
+    delete proto.animate;
+    vi.unstubAllGlobals();
+  });
+
+  const transforms = (r: Fake) => r.frames.map((f) => f.transform ?? `opacity ${f.opacity}`);
+
+  it("slides a drawer in from its edge and out again, fading its scrim", () => {
+    const dock = make();
+    dock.show("log");
+    const root = drawerEl("bottom")!;
+    expect(runs.map((r) => [r.el === root ? "drawer" : "scrim", ...transforms(r)])).toEqual([
+      ["drawer", "translateY(100%)", "none"],
+      ["scrim", "opacity 0", "opacity 1"],
+    ]);
+    expect(root.dataset.open).toBe("true");
+    runs.splice(0).forEach((r) => r.finish());
+
+    dock.toggleDrawer("bottom", false);
+    expect(root.dataset.open).toBe("false");
+    expect(root.style.display).toBe("flex");
+    expect(transforms(runs[0])).toEqual(["none", "translateY(100%)"]);
+    runs[0].finish();
+    expect(root.style.display).toBe("none");
+    expect(scrimEl("bottom")!.style.display).toBe("none");
+  });
+
+  it("cancels a slide that another open or close interrupts", () => {
+    const dock = make();
+    dock.show("log");
+    const opening = runs.splice(0);
+    dock.toggleDrawer("bottom", false);
+    expect(opening.every((r) => r.cancelled)).toBe(true);
+    dock.toggleDrawer("bottom", true);
+    runs[0].finish();
+    expect(drawerEl("bottom")!.style.display).toBe("flex");
+  });
+
+  it("doesn't animate with animate: false, or when the reader asks for reduced motion", () => {
+    const off = make({ drawers: { bottom: { animate: false } } });
+    off.show("log");
+    off.toggleDrawer("bottom", false);
+    expect(runs).toEqual([]);
+    expect(drawerEl("bottom")!.style.display).toBe("none");
+    off.dispose();
+
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduced-motion"), addEventListener() {}, removeEventListener() {} }));
+    const reduced = make();
+    reduced.show("log");
+    expect(runs).toEqual([]);
+  });
+
+  it("starts a drag's close from where the drag left the drawer, and reopens at the size before it", () => {
+    const dock = make({ drawers: { bottom: { min: 200 } } });
+    container.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 800, right: 1000, bottom: 800, x: 0, y: 0, toJSON() {} }) as DOMRect;
+    dock.show("log");
+    runs.splice(0).forEach((r) => r.finish());
+    const handle = drawerEl("bottom")!.querySelector<HTMLElement>(".dock-drawer-handle")!;
+    handle.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }) as PointerEvent);
+    document.dispatchEvent(new MouseEvent("pointermove", { clientY: 750 }) as PointerEvent);
+    document.dispatchEvent(new MouseEvent("pointerup") as PointerEvent);
+    expect(transforms(runs[0])).toEqual(["translateY(150px)", "translateY(100%)"]);
+    runs.splice(0).forEach((r) => r.finish());
+    dock.show("log");
+    expect(drawerEl("bottom")!.style.height).toBe("420px");
+  });
+
+  it("keeps a drawer emptied while open in the page until it has slid out, under no id", async () => {
+    const dock = make();
+    dock.show("log");
+    runs.splice(0).forEach((r) => r.finish());
+    const root = drawerEl("bottom")!;
+    dock.place("log", { kind: "grid" });
+    expect(root.isConnected).toBe(true);
+    expect(root.dataset.drawer).toBeUndefined();
+    expect(dock.drawers()).toEqual([]);
+    runs[0].finish();
+    await settle();
+    expect(root.isConnected).toBe(false);
+  });
+});

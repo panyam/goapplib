@@ -143,3 +143,9 @@ export function results(table: HTMLTableElement): (key: string, question: string
 
 export const frame = () => new Promise<number>((r) => requestAnimationFrame(r));
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Waits until every running animation on the page has finished, such as a drawer sliding. */
+export async function still(): Promise<void> {
+  await frame();
+  await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined)));
+  await frame();
+}

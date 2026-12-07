@@ -7,7 +7,7 @@ import "dockview/dist/styles/dockview.css";
 import "../_dock/style.css";
 import { createDock, type PanelDef } from "../../../tsappkit-dock/src";
 import { failed, ready } from "../_lib/frame";
-import { frame, host, hostFor, release, results, sleep } from "../_dock/fixtures";
+import { frame, host, hostFor, release, results, sleep, still } from "../_dock/fixtures";
 
 const container = document.getElementById("dock")!;
 const bar = document.getElementById("bar")!;
@@ -40,7 +40,7 @@ const dock = createDock({
 const drawerEl = () => container.querySelector<HTMLElement>(".dock-drawer-bottom")!;
 const scrimEl = () => container.querySelector<HTMLElement>(".dock-drawer-scrim-bottom")!;
 const button = (id: string) => bar.querySelector<HTMLButtonElement>(`[data-panel="${id}"]`)!;
-const isOpen = () => drawerEl().style.display === "flex";
+const isOpen = () => drawerEl().dataset.open === "true";
 const visible = () => [...drawerEl().querySelectorAll<HTMLElement>(".dock-drawer-body > *")].find((el) => el.style.display !== "none");
 const pressed = () => [...bar.querySelectorAll<HTMLButtonElement>('[aria-pressed="true"]')].map((b) => b.dataset.panel).join(",");
 
@@ -67,7 +67,7 @@ async function swipe(ys: number[], gap = 0): Promise<void> {
     at("pointermove", y, document);
   }
   at("pointerup", ys[ys.length - 1], document);
-  await frame();
+  await still();
 }
 
 async function run(): Promise<string[]> {
@@ -86,27 +86,27 @@ async function run(): Promise<string[]> {
   check("map", "The map fills the dock, with no tab header", Math.abs(map.height - dockRect().height) <= 1, `${Math.round(map.height)} of ${Math.round(dockRect().height)} px`);
 
   button("checks").click();
-  await sleep(50);
+  await still();
   const want = Math.round(dockRect().height * 0.65);
   check("open", "Checks opens the sheet at 65% of the dock, on Checks", isOpen() && Math.abs(height() - want) <= 1 && visible() === host("checks"), `${height()} px, want ${want}`);
   check("lit", "Its button lights up", pressed() === "checks", pressed() || "none");
 
   button("notes").click();
-  await sleep(50);
+  await still();
   check("switch", "Notes switches the open sheet to Notes", isOpen() && visible() === host("notes") && pressed() === "notes");
 
   button("notes").click();
-  await sleep(50);
+  await still();
   check("again", "Notes again closes it, and no button stays lit", !isOpen() && pressed() === "", pressed() || "none");
 
   button("solid").click();
-  await sleep(50);
+  await still();
   scrimEl().click();
-  await sleep(50);
+  await still();
   check("scrim", "A tap on the dimmed map closes it", !isOpen());
 
   button("checks").click();
-  await sleep(50);
+  await still();
   const top = drawerEl().getBoundingClientRect().top;
   const bottom = dockRect().bottom;
   await swipe([top + 40, top + 80, top + 120], 150);
@@ -118,7 +118,7 @@ async function run(): Promise<string[]> {
   check("drag-close", "A drag down to near the bottom closes it", !isOpen());
 
   button("checks").click();
-  await sleep(50);
+  await still();
   check("kept", "It reopens at the size it had before that drag", Math.abs(height() - (want - 120)) <= 2, `${height()} px`);
 
   const t3 = drawerEl().getBoundingClientRect().top;
