@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dock-rail</title>
+<link rel="stylesheet" href="main.css">
+<style>
+  #app { display: flex; height: 420px; border: 1px solid #33415580; overflow: hidden; }
+  #dock { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+  #rail { flex: none; width: 92px; display: flex; flex-direction: column; gap: 4px; padding: 6px 4px; border-left: 1px solid #47556980; }
+  #rail .chip { border: 1px solid #47556980; border-radius: 6px; background: none; color: inherit; padding: .4rem .3rem; font: 12px system-ui, sans-serif; cursor: pointer; text-align: center; line-height: 1.25; }
+  #rail .chip small { display: block; opacity: .6; font-size: 10px; }
+  #rail .chip[aria-pressed="true"] { border-color: #22c55e; background: #22c55e22; }
+  #rail .chip.dock-drop-over { border-style: dashed; border-color: #38bdf8; background: #38bdf822; }
+  .dock-drawer-tabs.dock-drop-over { background: #38bdf822; }
+  .rail-panel { padding: .6rem .9rem; font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <span class="hint">Each chip on the right rail is a drawer. Move a panel into a chip's drawer, or a new one, from its ⋯ menu, or drag a drawer tab onto a chip.</span>
+  <button id="reset" type="button">Reset layout</button>
+</div>
+<div id="app"><div id="dock"></div><div id="rail" aria-label="Right drawers"></div></div>
+<table class="results" id="results"></table>
+<script type="module" src="main.js"></script>
+</body>
+</html>

@@ -4,6 +4,9 @@
 /** The page edge a drawer is anchored to. */
 export type DrawerEdge = "left" | "right" | "top" | "bottom";
 
+/** The four edges, in the order the move menu lists them. */
+export const DRAWER_EDGES: readonly DrawerEdge[] = ["left", "right", "top", "bottom"];
+
 /** The smallest a drawer gets, in px, unless the caller passes its own `min`. */
 export const DRAWER_MIN = 280;
 /** The largest share of the viewport a drawer takes, unless the caller passes its own `maxFrac`. */

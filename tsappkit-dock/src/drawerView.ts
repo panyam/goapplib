@@ -1,8 +1,9 @@
-// The drawer element: one per edge, laid over the dock with a scrim behind it. It holds the panels
-// placed in it as tabs, and dock.ts moves their elements in and out. Styles are inline and minimal
+// The drawer element: one per drawer, laid over the dock with a scrim behind it. An edge can hold
+// several, and dock.ts keeps one of them open at a time. A drawer holds the panels placed in it as
+// tabs, and dock.ts moves their elements in and out. Styles are inline and minimal
 // (position, size, the scrim), so a drawer works with no CSS; everything else hangs off the
 // dock-drawer-* classes for the app to style.
-import { closesOnRelease, drawerPixels, DRAWER_DEFAULT, DRAWER_MIN, type DrawerBounds, type DrawerEdge } from "./drawer.js";
+import { closesOnRelease, drawerPixels, DRAWER_MIN, type DrawerBounds, type DrawerEdge } from "./drawer.js";
 
 /** What one drawer saves: its panels in tab order, the active one, its size, and whether it's open. */
 export interface DrawerState {
@@ -12,12 +13,16 @@ export interface DrawerState {
   open?: boolean;
 }
 
-/** Per-edge drawer settings for `createDock`. */
+/** The `DataTransfer` type a drawer tab's drag carries, with the panel id as its data. */
+export const PANEL_DRAG_TYPE = "application/x-tsappkit-dock-panel";
+
+/** Per-edge drawer settings for `createDock`. Every drawer on the edge uses them. */
 export interface DrawerConfig extends DrawerBounds {
   /**
    * The size when nothing is saved. Over 1 it's px. Up to 1 it's a share of the drawer host on
    * the drawer's axis, so `0.65` makes a bottom sheet 65 percent of the dock's height. Default
-   * `DRAWER_DEFAULT`.
+   * `DRAWER_DEFAULT`. A drawer made on an edge after the last one there was removed starts at
+   * the size that one had, until the page reloads.
    */
   size?: number;
   /**
@@ -32,10 +37,19 @@ export interface DrawerConfig extends DrawerBounds {
    * puts its scrim over the page. Set it for a drawer the page treats as part of its layout.
    */
   restoreOpen?: boolean;
+  /**
+   * Whether the drawer slides in from its edge and out again, with its scrim fading. Default true.
+   * It never animates when the reader asks for reduced motion, or in a browser without the Web
+   * Animations API, such as jsdom. A closing drawer stays in the page until it has slid out, so
+   * read `data-open` on its root for whether it's open, not its `display`. The drawer slides
+   * across the drawer host's edge, so give the host `overflow: hidden` when something sits beside it.
+   */
+  animate?: boolean;
 }
 
 interface Tab {
   id: string;
+  title: string;
   el: HTMLElement;
   button: HTMLButtonElement;
 }
@@ -53,6 +67,9 @@ const TOWARD: Record<DrawerEdge, 1 | -1> = { left: -1, right: 1, top: -1, bottom
 const DRAG_SLOP = 6;
 // Only the last move counts toward a flick, and only if it came this recently before the release.
 const FLICK_WINDOW_MS = 100;
+// How long a drawer takes to slide in and out. Closing is a little quicker, as the reader is done.
+const OPEN_MS = 220;
+const CLOSE_MS = 180;
 
 export class DrawerView {
   readonly root: HTMLElement;
@@ -64,18 +81,25 @@ export class DrawerView {
   private activeId?: string;
   private isOpen = false;
   private px: number;
+  // Undoes a tab-strip resize that hasn't finished, when the press turns into a tab drag instead.
+  private abortDrag?: () => void;
+  // The drawer's and the scrim's slide while one is running.
+  private sliding?: Animation[];
 
   constructor(
+    readonly id: string,
     readonly edge: DrawerEdge,
     private readonly host: HTMLElement,
     private readonly config: DrawerConfig,
+    size: number,
     private readonly hooks: {
       changed: () => void;
+      opening: () => void;
       menu: (anchor: HTMLElement, id: string) => void;
     },
   ) {
     const doc = host.ownerDocument;
-    this.px = config.size ?? DRAWER_DEFAULT;
+    this.px = size;
 
     this.scrim = doc.createElement("div");
     this.scrim.className = `dock-drawer-scrim dock-drawer-scrim-${edge}`;
@@ -85,6 +109,8 @@ export class DrawerView {
     this.root = doc.createElement("aside");
     this.root.className = `dock-drawer dock-drawer-${edge}`;
     this.root.dataset.edge = edge;
+    this.root.dataset.drawer = id;
+    this.root.dataset.open = "false";
     Object.assign(this.root.style, {
       position: "absolute",
       zIndex: Z_DRAWER,
@@ -134,6 +160,11 @@ export class DrawerView {
     return this.tabs.map((t) => t.id);
   }
 
+  /** The first panel's title, which names the drawer in the move menu. */
+  get title(): string {
+    return this.tabs[0]?.title ?? "";
+  }
+
   get active(): string | undefined {
     return this.activeId;
   }
@@ -171,6 +202,12 @@ export class DrawerView {
     button.className = "dock-drawer-tab";
     button.setAttribute("role", "tab");
     button.dataset.panel = id;
+    button.draggable = true;
+    button.addEventListener("dragstart", (e) => {
+      this.abortDrag?.();
+      e.dataTransfer?.setData(PANEL_DRAG_TYPE, id);
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+    });
     const label = doc.createElement("span");
     label.textContent = title;
     const more = doc.createElement("span");
@@ -186,7 +223,7 @@ export class DrawerView {
     this.tabStrip.appendChild(button);
     el.style.display = "none";
     this.body.appendChild(el);
-    this.tabs.push({ id, el, button });
+    this.tabs.push({ id, title, el, button });
     if (!this.activeId) this.activate(id, false);
     this.hooks.changed();
   }
@@ -221,13 +258,28 @@ export class DrawerView {
     if (notify) this.hooks.changed();
   }
 
-  setOpen(open: boolean, notify = true): void {
+  /**
+   * Opens or closes the drawer, sliding it when `animate` allows. `from` is the transform a close
+   * starts at, for a drawer a drag has already moved part of the way.
+   */
+  setOpen(open: boolean, notify = true, from?: string): void {
     const show = open && this.tabs.length > 0;
     if (show === this.isOpen) return;
+    if (show) this.hooks.opening();
     this.isOpen = show;
-    this.root.style.display = show ? "flex" : "none";
-    this.scrim.style.display = show ? "block" : "none";
-    if (show) this.applySize();
+    this.root.dataset.open = String(show);
+    // A close that interrupts an opening slide starts from where the drawer is now.
+    const now = this.sliding && !show ? this.host.ownerDocument.defaultView?.getComputedStyle(this.root).transform : undefined;
+    for (const a of this.sliding?.splice(0) ?? []) a.cancel();
+    this.sliding = undefined;
+    if (show) {
+      this.root.style.display = "flex";
+      this.scrim.style.display = "block";
+      this.applySize();
+      this.slide(true);
+    } else if (!this.slide(false, from ?? now)) {
+      this.hide();
+    }
     if (notify) this.hooks.changed();
   }
 
@@ -241,9 +293,48 @@ export class DrawerView {
     return { panels: this.ids, active: this.activeId, size: this.px, open: this.isOpen };
   }
 
-  dispose(): void {
-    this.scrim.remove();
-    this.root.remove();
+  /**
+   * Takes the drawer out of the page. A drawer still sliding shut leaves once it's out of sight,
+   * unless `now` is set.
+   */
+  dispose(now = false): void {
+    const remove = (): void => {
+      this.scrim.remove();
+      this.root.remove();
+    };
+    const closing = this.sliding?.[0];
+    if (closing && !this.isOpen && !now) {
+      // A drawer made with the same id meanwhile, as Reset layout does, is the one selectors find.
+      delete this.root.dataset.drawer;
+      closing.finished.then(remove, remove);
+    } else remove();
+  }
+
+  private hide(): void {
+    this.root.style.display = "none";
+    this.scrim.style.display = "none";
+  }
+
+  // Slides the drawer in from its edge or out to it, and fades the scrim. Returns false, doing
+  // nothing, when the drawer doesn't animate.
+  private slide(opening: boolean, from?: string): boolean {
+    const view = this.host.ownerDocument.defaultView;
+    if (this.config.animate === false || typeof this.root.animate !== "function") return false;
+    if (view?.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return false;
+    const away = `translate${HORIZONTAL[this.edge] ? "X" : "Y"}(${TOWARD[this.edge] * 100}%)`;
+    const timing: KeyframeAnimationOptions = opening
+      ? { duration: OPEN_MS, easing: "cubic-bezier(.2,.8,.2,1)" }
+      : { duration: CLOSE_MS, easing: "cubic-bezier(.4,0,1,1)" };
+    const drawer = this.root.animate(opening ? [{ transform: away }, { transform: "none" }] : [{ transform: from && from !== "none" ? from : "none" }, { transform: away }], timing);
+    const scrim = this.scrim.animate(opening ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }], timing);
+    const both = [drawer, scrim];
+    this.sliding = both;
+    drawer.onfinish = () => {
+      if (this.sliding !== both) return;
+      this.sliding = undefined;
+      if (!opening) this.hide();
+    };
+    return true;
   }
 
   private span(): number {
@@ -306,12 +397,24 @@ export class DrawerView {
       const slide = Math.max(0, px - fromEdge);
       this.root.style.transform = slide > 0 ? `translate${horizontal ? "X" : "Y"}(${toward * slide}px)` : "";
     };
-    const end = (ev: PointerEvent): void => {
+    const stop = (): void => {
       doc.removeEventListener("pointermove", move);
       doc.removeEventListener("pointerup", end);
       doc.removeEventListener("pointercancel", end);
+      this.abortDrag = undefined;
+    };
+    this.abortDrag = () => {
+      stop();
       if (!dragging) return;
       this.root.classList.remove("dock-drawer-resizing");
+      this.root.style.transform = "";
+      this.setSize(before, false);
+    };
+    const end = (ev: PointerEvent): void => {
+      stop();
+      if (!dragging) return;
+      this.root.classList.remove("dock-drawer-resizing");
+      const slid = this.root.style.transform;
       this.root.style.transform = "";
       // The click that follows a drag on the tab strip would otherwise pick a tab.
       if (slop > 0) {
@@ -324,8 +427,9 @@ export class DrawerView {
       }
       const fresh = ev.timeStamp - last.t <= FLICK_WINDOW_MS;
       if (ev.type === "pointerup" && Number.isFinite(fromEdge) && closesOnRelease(fromEdge, min, touch && fresh ? speed : 0)) {
-        this.setSize(before, false);
-        this.setOpen(false);
+        // It slides out at the size the drag left it, and opens next time at the size it had before.
+        this.px = before;
+        this.setOpen(false, true, slid);
         return;
       }
       this.hooks.changed();

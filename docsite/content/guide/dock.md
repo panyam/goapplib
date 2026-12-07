@@ -45,14 +45,37 @@ A move between the grid and a drawer calls `release` and then `hostFor`. A move 
 dock.place("log", { kind: "grid" });
 dock.place("files", { kind: "drawer", edge: "left" });
 dock.place("diff", { kind: "float" });
-dock.where("files");          // { kind: "drawer", edge: "left" }
+dock.where("files");          // { kind: "drawer", edge: "left", drawer: "left" }
 dock.show("log");             // brings it to the front, opening its drawer if it's in one
 dock.toggleDrawer("bottom");
 ```
 
-Drawers lie over the dock with a scrim behind them. A drawer that holds several panels shows them as tabs. Escape or a click on the scrim closes it, and a drag on its inner edge resizes it, clamped to `min` and to `maxFrac` of the dock on that axis. Drag the edge below `min` and the drawer slides toward its edge under the pointer. Let go past half of `min` and it closes, keeping the size it had before the drag. A finger flicked toward the edge closes it from anywhere, and a mouse never flicks, so a quick resize on a desktop doesn't close anything. A bottom drawer also drags from its tab strip. `drawers: { bottom: { size: 220, min: 120 } }` sets one edge's numbers, and a `size` up to 1 is a share of the dock, so `0.65` is 65 percent of its height.
+Drawers lie over the dock with a scrim behind them. A drawer slides in from its edge as it opens and back out as it closes, and its scrim fades. `drawers: { right: { animate: false } }` turns that off for an edge, and a reader who asks for reduced motion never sees it. A closing drawer stays in the page until it has slid out, so check its root's `data-open` to see whether it's open. Give the drawer host `overflow: hidden` when something sits beside it, such as a rail of buttons, or a sliding drawer passes over it. A drawer that holds several panels shows them as tabs. Escape or a click on the scrim closes it, and a drag on its inner edge resizes it, clamped to `min` and to `maxFrac` of the dock on that axis. Drag the edge below `min` and the drawer slides toward its edge under the pointer. Let go past half of `min` and it closes, keeping the size it had before the drag. A finger flicked toward the edge closes it from anywhere, and a mouse never flicks, so a quick resize on a desktop doesn't close anything. A bottom drawer also drags from its tab strip. `drawers: { bottom: { size: 220, min: 120 } }` sets one edge's numbers, and a `size` up to 1 is a share of the dock, so `0.65` is 65 percent of its height.
 
 A reload brings each drawer back with its panels, its tab and its size, but closed. A reader opens a drawer to visit it, and a drawer left open would put its scrim over the page on every later visit. `drawers: { right: { restoreOpen: true } }` reopens a drawer that was open when the page was saved.
+
+## Several drawers on one edge
+
+Say a page shows a Checks chip and a Review chip on its right rail. The reader moves Rules next to Checks, and Lexicon into a drawer of its own. Each chip should open its own group of tabs. An edge holds any number of drawers for this, and only one drawer per edge is open at a time. Each drawer has an id, and a drawer `Placement` names it:
+
+```ts
+const panels: PanelDef[] = [
+  { id: "checks", title: "Checks", defaultPlacement: { kind: "drawer", edge: "right", drawer: "checks" } },
+  { id: "review", title: "Review", defaultPlacement: { kind: "drawer", edge: "right", drawer: "review" } },
+  // ...
+];
+dock.place("rules", { kind: "drawer", edge: "right", drawer: "checks" }); // a tab beside Checks
+dock.place("lexicon", { kind: "drawer", edge: "right", drawer: "words" }); // makes the drawer "words"
+dock.place("rules", { kind: "drawer", edge: "right" });                  // the edge's first drawer
+```
+
+A `place` into an id that no drawer has makes that drawer, and a drawer that loses its last panel is removed. A placement with no id goes into the edge's first drawer. When the edge has no drawer, the new one takes the edge's name as its id, so code written for one drawer per edge keeps working. A placement that names a drawer on a different edge returns false.
+
+The dock draws the drawers, and the app draws the chips. `dock.drawers("right")` lists the right edge's drawers in order, each with its id, title, tabs and whether it's open. `drawersChanged` runs when a drawer is added or removed, and `drawerChanged` gets the drawer's id as its fourth argument. `dock.openDrawer(id)` opens a drawer and closes the others on its edge. `dock.dropTarget(chip, id)` lets the reader drag a drawer tab onto the chip. Each drawer's tab strip already takes a dropped tab. The ⋯ menu lists every other drawer by its first panel's title, and adds a new drawer on each edge.
+
+{{ demo "dock-rail" 640 }}
+
+The saved layout lists the drawers with their ids, in order. A layout saved before 0.8.4 kept one drawer per edge, and each of those loads as a drawer whose id is its edge.
 
 ## Phone pages
 

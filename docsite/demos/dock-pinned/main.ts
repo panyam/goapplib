@@ -7,7 +7,7 @@ import "dockview/dist/styles/dockview.css";
 import "../_dock/style.css";
 import { createDock, type DrawerEdge, type PanelDef } from "../../../tsappkit-dock/src";
 import { failed, ready } from "../_lib/frame";
-import { counts, frame, host, hostFor, release, results, sleep } from "../_dock/fixtures";
+import { counts, frame, host, hostFor, release, results, sleep, still } from "../_dock/fixtures";
 
 const EDGES: DrawerEdge[] = ["left", "right", "top", "bottom"];
 const stage = document.getElementById("stage")!;
@@ -37,7 +37,7 @@ const dock = createDock({
 const pinned = new Set<DrawerEdge>();
 const drawerEl = (edge: DrawerEdge) => stage.querySelector<HTMLElement>(`.dock-drawer-${edge}`);
 const scrimEl = (edge: DrawerEdge) => stage.querySelector<HTMLElement>(`.dock-drawer-scrim-${edge}`);
-const isOpen = (edge: DrawerEdge) => drawerEl(edge)?.style.display === "flex";
+const isOpen = (edge: DrawerEdge) => drawerEl(edge)?.dataset.open === "true";
 const set = (el: HTMLElement, prop: "left" | "right" | "top" | "bottom", v: string) => {
   if (el.style[prop] !== v) el.style[prop] = v;
 };
@@ -155,14 +155,14 @@ async function run(): Promise<void> {
 
   // E1: dragging a pinned drawer's edge, against the same drag on an overlay drawer.
   dock.show("checks");
-  await sleep(100);
+  await still();
   const overlay = await drag("right", 320, 520, 60);
   answer("drag-overlay", "Drag 60 steps, overlay: frame time", stats(overlay.frames));
   answer("drag-overlay-layout", "Drag 60 steps, overlay: dockview layout events / canvas resizes", `${overlay.layouts} / ${overlay.resizes}`);
   dock.toggleDrawer("right", false);
   dock.show("checks");
   pin("right", true);
-  await sleep(100);
+  await still();
   const pinnedDrag = await drag("right", 320, 520, 60);
   answer("drag-pinned", "Drag 60 steps, pinned: frame time", stats(pinnedDrag.frames));
   answer("drag-pinned-layout", "Drag 60 steps, pinned: dockview layout events / canvas resizes", `${pinnedDrag.layouts} / ${pinnedDrag.resizes}`);
@@ -180,7 +180,7 @@ async function run(): Promise<void> {
   answer("pinned-escape", "Pinned: Escape leaves the drawer open", isOpen("right"));
   pin("right", false);
   dock.place("checks", { kind: "grid" });
-  await sleep(100);
+  await still();
   dock.api.getPanel("checks")!.api.setSize({ width: Math.round(w) });
   await sleep(200);
   const gridCanvas = canvas();
@@ -198,7 +198,7 @@ async function run(): Promise<void> {
   for (const rule of ["sides", "ends"]) {
     corner.value = rule;
     apply();
-    await sleep(100);
+    await still();
     const l = rect(drawerEl("left")!);
     const b = rect(drawerEl("bottom")!);
     const overlap = Math.max(0, Math.min(l.right, b.right) - Math.max(l.left, b.left)) * Math.max(0, Math.min(l.bottom, b.bottom) - Math.max(l.top, b.top));

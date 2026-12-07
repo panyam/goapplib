@@ -1,4 +1,4 @@
-import type { DrawerEdge } from "./drawer.js";
+import { DRAWER_EDGES, type DrawerEdge } from "./drawer.js";
 
 // The DOM-free half of the dock: the panel registry's types, the saved layout, reconcile and prune,
 // and theme resolution. It needs neither dockview nor a browser, so it unit-tests on its own.
@@ -36,20 +36,27 @@ export interface PanelDef {
 
 /**
  * Where a panel lives. `grid` is dockview's grid, `float` a dockview floating group over it, and
- * `drawer` the drawer on that edge.
+ * `drawer` a drawer on that edge. An edge holds any number of drawers, and `drawer` names one by
+ * id. Without `drawer` the panel goes into the edge's first drawer, which is made with the edge's
+ * name as its id when the edge has none. A `place` into an id no drawer has yet makes that drawer.
  */
-export type Placement = { kind: "grid" } | { kind: "float" } | { kind: "drawer"; edge: DrawerEdge };
+export type Placement = { kind: "grid" } | { kind: "float" } | { kind: "drawer"; edge: DrawerEdge; drawer?: string };
 
-/** One drawer's saved state: its panels in tab order, the active one, its size, and whether it's open. */
+/**
+ * One drawer's saved state: its id and edge, its panels in tab order, the active one, its size,
+ * and whether it's open.
+ */
 export interface SavedDrawer {
+  id: string;
+  edge: DrawerEdge;
   panels: string[];
   active?: string;
   size?: number;
   open?: boolean;
 }
 
-/** The saved drawers, by edge. An edge with no drawer is absent. */
-export type SavedDrawers = Partial<Record<DrawerEdge, SavedDrawer>>;
+/** The saved drawers, in order. Drawers on one edge keep their order among themselves. */
+export type SavedDrawers = SavedDrawer[];
 
 /** A dockview `addPanel` position: a direction from a panel that is already open. */
 export interface PanelPosition {
@@ -76,10 +83,10 @@ export interface DockStorage {
 }
 
 interface SavedLayout {
-  v: 1 | 2;
+  v: 1 | 2 | 3;
   panels: string[];
   layout: unknown;
-  drawers?: SavedDrawers;
+  drawers?: unknown;
 }
 
 /**
@@ -89,19 +96,22 @@ interface SavedLayout {
 export interface LoadedLayout {
   layout: unknown;
   savedPanels: string[];
-  /** The drawers from a version 2 save. A version 1 or bare save has none, so it loads as grid only. */
+  /**
+   * The drawers from a version 3 save. A version 2 save kept one drawer per edge, and each loads
+   * with its edge's name as its id. A version 1 or bare save has none, so it loads as grid only.
+   */
   drawers: SavedDrawers;
 }
 
 /**
  * Saves dockview's `toJSON()` blob as `{v: 1, panels, layout}`, where `panels` is the registry's
- * ids. With `drawers` it saves `{v: 2, panels, layout, drawers}`. A storage that throws (quota,
+ * ids. With `drawers` it saves `{v: 3, panels, layout, drawers}`. A storage that throws (quota,
  * private mode) is ignored, so the page keeps working and the layout just isn't saved.
  */
 export function saveLayout(storage: DockStorage, key: string, registry: readonly PanelDef[], layout: unknown, drawers?: SavedDrawers): void {
   try {
     const panels = registry.map((p) => p.id);
-    const saved: SavedLayout = drawers ? { v: 2, panels, layout, drawers } : { v: 1, panels, layout };
+    const saved: SavedLayout = drawers ? { v: 3, panels, layout, drawers } : { v: 1, panels, layout };
     storage.setItem(key, JSON.stringify(saved));
   } catch {
     // best effort
@@ -125,13 +135,30 @@ export function loadLayout(storage: DockStorage, key: string): LoadedLayout | nu
     const parsed: unknown = JSON.parse(raw);
     if (parsed && typeof parsed === "object" && "v" in parsed && "layout" in parsed) {
       const s = parsed as SavedLayout;
-      const drawers = s.v === 2 && s.drawers && typeof s.drawers === "object" ? s.drawers : {};
-      return { layout: s.layout, savedPanels: Array.isArray(s.panels) ? s.panels : [], drawers };
+      return { layout: s.layout, savedPanels: Array.isArray(s.panels) ? s.panels : [], drawers: savedDrawers(s) };
     }
-    return { layout: parsed, savedPanels: [], drawers: {} };
+    return { layout: parsed, savedPanels: [], drawers: [] };
   } catch {
     return null;
   }
+}
+
+const isRecord = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
+
+// Version 3 lists drawers with their ids. Version 2 kept one per edge, keyed by edge, and each
+// becomes a drawer whose id is its edge. Anything malformed is dropped rather than failing the load.
+function savedDrawers(s: SavedLayout): SavedDrawers {
+  const edgeOf = (e: unknown): DrawerEdge | undefined => DRAWER_EDGES.find((x) => x === e);
+  const drawer = (d: unknown, id: unknown, edge: DrawerEdge | undefined): SavedDrawer | null =>
+    isRecord(d) && typeof id === "string" && id && edge ? { ...d, id, edge, panels: Array.isArray(d.panels) ? d.panels.filter((p) => typeof p === "string") : [] } : null;
+  let out: (SavedDrawer | null)[] = [];
+  if (s.v === 3 && Array.isArray(s.drawers)) out = s.drawers.map((d) => (isRecord(d) ? drawer(d, d.id, edgeOf(d.edge)) : null));
+  else if (s.v === 2 && isRecord(s.drawers)) {
+    const byEdge = s.drawers;
+    out = DRAWER_EDGES.map((edge) => drawer(byEdge[edge], edge, edge));
+  }
+  const ids = new Set<string>();
+  return out.filter((d): d is SavedDrawer => !!d && !ids.has(d.id) && !!ids.add(d.id));
 }
 
 /**

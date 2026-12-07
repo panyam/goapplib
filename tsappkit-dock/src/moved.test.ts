@@ -15,7 +15,8 @@ let hosts: Map<string, HTMLElement>;
 let moves: string[];
 const docks: Dock[] = [];
 const settle = () => new Promise((r) => setTimeout(r, 0));
-const at = (p: { kind: string; edge?: string } | null) => (p ? (p.edge ? `${p.kind}:${p.edge}` : p.kind) : "closed");
+const at = (p: { kind: string; edge?: string; drawer?: string } | null) =>
+  p ? (p.edge ? `${p.kind}:${p.edge}${p.drawer !== p.edge ? `#${p.drawer}` : ""}` : p.kind) : "closed";
 
 function make(over: Partial<DockOptions> = {}): Dock {
   const dock = createDock({
@@ -114,5 +115,12 @@ describe("moved", () => {
     other.body.appendChild(other.adoptNode(hosts.get("files")!));
     dock.toggleDrawer("bottom");
     expect(moves[moves.length - 1]).toBe("files grid→grid doc");
+  });
+
+  it("reports a move between two drawers on one edge, naming each drawer", () => {
+    const dock = make();
+    dock.place("files", { kind: "drawer", edge: "right", drawer: "a" });
+    dock.place("files", { kind: "drawer", edge: "right", drawer: "b" });
+    expect(moves).toEqual(["files grid→drawer:right#a", "files drawer:right#a→drawer:right#b"]);
   });
 });

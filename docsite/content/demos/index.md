@@ -49,6 +49,11 @@ Each demo below runs in your browser. It's built from [`docsite/demos/`](https:/
 <p><a href="{{.Site.PathPrefix}}/guide/dock/#phone-pages">Guide</a> · <a href="{{ assetURL "static/demos/dock-phone/index.html" }}">Open</a> · <a href="https://github.com/panyam/goapplib/tree/main/docsite/demos/dock-phone">Source</a></p>
 </div>
 <div class="feature-card">
+<h3>A rail of drawers</h3>
+<p>Each chip on a right rail opens its own drawer of tabs. Move a panel into a chip's drawer or a new one, or drag a drawer tab onto a chip, and the chips follow.</p>
+<p><a href="{{.Site.PathPrefix}}/guide/dock/#several-drawers-on-one-edge">Guide</a> · <a href="{{ assetURL "static/demos/dock-rail/index.html" }}">Open</a> · <a href="https://github.com/panyam/goapplib/tree/main/docsite/demos/dock-rail">Source</a></p>
+</div>
+<div class="feature-card">
 <h3>Pinned drawers</h3>
 <p>An experiment: a pinned drawer pushes the grid aside instead of covering it. A results table answers the experiment's questions in your browser.</p>
 <p><a href="{{.Site.PathPrefix}}/guide/dock-lab/#pinned-drawers-138">Guide</a> · <a href="{{ assetURL "static/demos/dock-pinned/index.html" }}">Open</a> · <a href="https://github.com/panyam/goapplib/tree/main/docsite/demos/dock-pinned">Source</a></p>

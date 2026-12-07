@@ -1,4 +1,4 @@
-export { createDock, type Dock, type DockOptions, type MoveInfo, type PanelLocation } from "./dock.js";
+export { createDock, type Dock, type DockOptions, type DrawerInfo, type MoveInfo, type PanelLocation } from "./dock.js";
 export {
   documentTheme,
   loadLayout,
@@ -15,7 +15,7 @@ export {
   type SavedDrawer,
   type SavedDrawers,
 } from "./layout.js";
-export type { DrawerConfig } from "./drawerView.js";
+export { PANEL_DRAG_TYPE, type DrawerConfig } from "./drawerView.js";
 export {
   clampSize,
   closesOnRelease,
@@ -24,6 +24,7 @@ export {
   loadDrawerSize,
   saveDrawerSize,
   DRAWER_DEFAULT,
+  DRAWER_EDGES,
   DRAWER_FLICK,
   DRAWER_MAX_FRAC,
   DRAWER_MIN,

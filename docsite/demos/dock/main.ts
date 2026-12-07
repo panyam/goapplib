@@ -12,6 +12,12 @@ import { createDock, type Dock, type PanelDef } from "../../../tsappkit-dock/src
 import { failed, ready } from "../_lib/frame";
 import { mountCounter } from "./counter";
 
+// Waits for running animations, such as a drawer sliding in, to finish.
+const still = async (): Promise<void> => {
+  await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined)));
+  await new Promise((r) => requestAnimationFrame(r));
+};
+
 const KEY = "goapplib-docsite-dock";
 const prefix = location.pathname.split("/static/demos/")[0];
 let light = false;
@@ -221,9 +227,9 @@ async function selfCheck(): Promise<void> {
   check(!el.querySelector('figure.demo[data-demo="dock"]'), "the page's own dock demo was left out");
 
   for (const target of [
-    { kind: "drawer", edge: "bottom" },
+    { kind: "drawer", edge: "bottom", drawer: "bottom" },
     { kind: "float" },
-    { kind: "drawer", edge: "left" },
+    { kind: "drawer", edge: "left", drawer: "left" },
     { kind: "grid" },
   ] as const) {
     dock.place(first, target);
@@ -251,6 +257,7 @@ async function selfCheck(): Promise<void> {
   const box = document.getElementById("dock")!.getBoundingClientRect();
   dock.place("counter", { kind: "float" });
   dock.show("notes");
+  await still();
   const bottom = document.querySelector<HTMLElement>(".dock-drawer-bottom")!.getBoundingClientRect();
   check(Math.abs(bottom.bottom - box.bottom) <= 2 && Math.abs(bottom.height - 220) <= 1, `bottom drawer is 220px on the bottom edge (got ${bottom.height}px at ${bottom.bottom} vs ${box.bottom})`);
   const over = document.elementFromPoint(box.left + box.width / 2, box.top + 20);
@@ -258,9 +265,10 @@ async function selfCheck(): Promise<void> {
   const inDrawer = document.elementFromPoint(bottom.left + bottom.width / 2, bottom.top + bottom.height / 2);
   check(inDrawer?.closest(".dock-drawer-bottom"), `the drawer is on top (found ${inDrawer?.className})`);
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
-  check(!dock.where("notes") || document.querySelector<HTMLElement>(".dock-drawer-bottom")!.style.display === "none", "Escape closed the drawer");
+  check(!dock.where("notes") || document.querySelector<HTMLElement>(".dock-drawer-bottom")!.dataset.open === "false", "Escape closed the drawer");
 
   dock.place(pageId("/guide/tour/"), { kind: "drawer", edge: "right" });
+  await still();
   const right = document.querySelector<HTMLElement>(".dock-drawer-right")!.getBoundingClientRect();
   check(Math.abs(right.right - box.right) <= 2, "right drawer sits on the right edge");
   const floatEl = dock.api.getPanel("counter")!.group.element.getBoundingClientRect();

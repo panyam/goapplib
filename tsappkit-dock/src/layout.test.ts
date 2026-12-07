@@ -7,6 +7,7 @@ import {
   saveLayout,
   type DockStorage,
   type PanelDef,
+  type SavedDrawers,
 } from "./layout.js";
 
 const KEY = "test-dock";
@@ -36,7 +37,7 @@ describe("saved layout", () => {
   it("round-trips a layout blob through the versioned wrapper", () => {
     const s = fakeStorage();
     saveLayout(s, KEY, REGISTRY, { grid: { root: 1 } });
-    expect(loadLayout(s, KEY)).toEqual({ layout: { grid: { root: 1 } }, savedPanels: IDS, drawers: {} });
+    expect(loadLayout(s, KEY)).toEqual({ layout: { grid: { root: 1 } }, savedPanels: IDS, drawers: [] });
   });
 
   it("stamps the save with a version and the current registry", () => {
@@ -48,23 +49,45 @@ describe("saved layout", () => {
   it("loads a bare pre-versioning blob with an empty registry", () => {
     const s = fakeStorage();
     s.data[KEY] = JSON.stringify({ grid: { root: 2 } });
-    expect(loadLayout(s, KEY)).toEqual({ layout: { grid: { root: 2 } }, savedPanels: [], drawers: {} });
+    expect(loadLayout(s, KEY)).toEqual({ layout: { grid: { root: 2 } }, savedPanels: [], drawers: [] });
   });
 
-  it("saves drawers as version 2 and loads them back", () => {
+  it("saves drawers as version 3, two on one edge, and loads them back in order", () => {
     const s = fakeStorage();
-    const drawers = { bottom: { panels: ["ask"], active: "ask", size: 300, open: true } };
+    const drawers: SavedDrawers = [
+      { id: "checks", edge: "right", panels: ["ask"], active: "ask", size: 300, open: true },
+      { id: "review", edge: "right", panels: ["files"], size: 360 },
+    ];
     saveLayout(s, KEY, REGISTRY, { grid: 1 }, drawers);
-    expect(JSON.parse(s.data[KEY])).toEqual({ v: 2, panels: IDS, layout: { grid: 1 }, drawers });
+    expect(JSON.parse(s.data[KEY])).toEqual({ v: 3, panels: IDS, layout: { grid: 1 }, drawers });
     expect(loadLayout(s, KEY)).toEqual({ layout: { grid: 1 }, savedPanels: IDS, drawers });
   });
 
-  it("loads a version 1 save, or a version 2 save with junk drawers, as grid only", () => {
+  it("loads a version 2 save as one drawer per edge, each with its edge as its id", () => {
+    const s = fakeStorage();
+    const v2 = { right: { panels: ["files"], size: 360 }, bottom: { panels: ["ask"], active: "ask", size: 300, open: true } };
+    s.data[KEY] = JSON.stringify({ v: 2, panels: IDS, layout: {}, drawers: v2 });
+    expect(loadLayout(s, KEY)!.drawers).toEqual([
+      { id: "right", edge: "right", panels: ["files"], size: 360 },
+      { id: "bottom", edge: "bottom", panels: ["ask"], active: "ask", size: 300, open: true },
+    ]);
+  });
+
+  it("drops malformed drawers and a repeated id from a version 3 save", () => {
+    const s = fakeStorage();
+    const drawers = [{ id: "a", edge: "left", panels: ["ask"] }, { id: "a", edge: "right", panels: ["files"] }, { id: "b", edge: "middle", panels: [] }, { edge: "top", panels: [] }, "junk"];
+    s.data[KEY] = JSON.stringify({ v: 3, panels: IDS, layout: {}, drawers });
+    expect(loadLayout(s, KEY)!.drawers).toEqual([{ id: "a", edge: "left", panels: ["ask"] }]);
+  });
+
+  it("loads a version 1 save, or a version 2 or 3 save with junk drawers, as grid only", () => {
     const s = fakeStorage();
     s.data[KEY] = JSON.stringify({ v: 1, panels: IDS, layout: {}, drawers: { left: { panels: ["ask"] } } });
-    expect(loadLayout(s, KEY)!.drawers).toEqual({});
+    expect(loadLayout(s, KEY)!.drawers).toEqual([]);
     s.data[KEY] = JSON.stringify({ v: 2, panels: IDS, layout: {}, drawers: "nope" });
-    expect(loadLayout(s, KEY)!.drawers).toEqual({});
+    expect(loadLayout(s, KEY)!.drawers).toEqual([]);
+    s.data[KEY] = JSON.stringify({ v: 3, panels: IDS, layout: {}, drawers: { right: { panels: ["ask"] } } });
+    expect(loadLayout(s, KEY)!.drawers).toEqual([]);
   });
 
   it("returns null when absent", () => {
