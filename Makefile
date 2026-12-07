@@ -12,6 +12,8 @@ EXERCISE := exercise/wasmhost
 ISLANDS := exercise/islands
 WORKERSTATE := exercise/workerstate
 TOUR := exercise/tour
+# One build id for the worker-state wasm and the seed built for it, as an app's Makefile would stamp both.
+WORKERSTATE_ID := workerstate-$(shell date +%s)
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -91,7 +93,8 @@ exercise-storage: ## Mission #150 exercise: the notes example app over a folder 
 exercise-worker-state: ## Mission #74 exercise: a stateful service in a Web Worker, its memory, a reload, long jobs and an abort, in headless Chromium
 	cd $(WORKERSTATE) && pnpm install --frozen-lockfile
 	mkdir -p $(WORKERSTATE)/dist
-	GOOS=js GOARCH=wasm go build -buildvcs=false -o $(WORKERSTATE)/dist/state.wasm ./$(WORKERSTATE)/wasm
+	GOOS=js GOARCH=wasm go build -buildvcs=false -ldflags "-X github.com/panyam/goapplib/buildid.stamped=$(WORKERSTATE_ID)" -o $(WORKERSTATE)/dist/state.wasm ./$(WORKERSTATE)/wasm
+	go run -buildvcs=false -ldflags "-X github.com/panyam/goapplib/buildid.stamped=$(WORKERSTATE_ID)" ./$(WORKERSTATE)/seed $(WORKERSTATE)/dist
 	cp -f "$(GOROOT_WASM)/wasm_exec.js" $(WORKERSTATE)/web/index.html $(WORKERSTATE)/dist/
 	cd $(WORKERSTATE) && pnpm exec esbuild web/main.ts --bundle --format=esm --outfile=dist/main.js --log-level=warning
 	cd $(WORKERSTATE) && pnpm exec esbuild ../../tsappkit/src/wasmhost/worker.ts --bundle --format=iife --outfile=dist/worker.js --log-level=warning

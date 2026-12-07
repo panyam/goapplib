@@ -30,6 +30,9 @@ export { MobileBottomDrawer } from './MobileBottomDrawer';
 // Presenter ports (one presenter driving several views)
 export { Port } from './Port';
 
+// Which server build answered (goapplib.StampBuild), and whether a page has seen two
+export { BuildWatch, BUILD_HEADER } from './BuildWatch';
+
 // Guided tours (steps that advance on app events, over a dimmed page with holes)
 export { Tour } from './tour/Tour';
 export type {

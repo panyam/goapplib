@@ -35,6 +35,32 @@ It's a cache, not a datastore. Anything in it has to be rebuildable from its inp
 
 `Get` and `Put` wait on the browser, so call them from a handler (which runs on its own goroutine and is allowed to wait), never from inside a `js.FuncOf` callback.
 
+## A warm cache on the first visit
+
+The cache helps from the second visit on. On the first, the worker still fetches its inputs and builds everything in the browser. agni's Jetson board takes wasm 1.7 s to parse, and its native engine builds the whole store in about 0.6 s.
+
+A seed moves that first build to the server. The server runs the worker's own code natively, over a `wasmhost.SeedRecorder` in place of the cache, and sends what it recorded. The page posts that to the worker, and the worker puts it in its `BrowserCache`. Its first request then finds a warm cache, as if it had been here before.
+
+```go
+// On the server. CachedSeed builds once per key and keeps the seed in a DirCache.
+seed, err := wasmhost.CachedSeed(ctx, wasmhost.DirCache("seeds"),
+	wasmhost.CacheKey([]byte(buildid.ID()), designSHA), buildid.ID(),
+	func(ctx context.Context, rec wasmhost.Cache) error { return openDesign(ctx, rec, design) })
+
+// In the worker, in front of the app's own handler.
+seed := wasmhost.SeedHandler(wasmhost.BrowserCache(), buildid.ID())
+```
+
+```ts
+// On the page, before the first request that reads the cache.
+const bytes = await (await fetch(`/designs/${id}/seed`)).arrayBuffer();
+await restoreSeed(workerFetch(worker), "/seed", bytes);
+```
+
+A seed carries the version it was built under, and the worker takes it only under the same one. Another build could store a different layout under the same keys. So stamp the server and the wasm with one build id from [buildid]({{.Site.PathPrefix}}/reference/build-id/). A worker with no id takes no seed.
+
+agni found the trap here. Its worker refused a seed from another build with a 200 and nothing put, and the page then parsed cold without a word. `SeedHandler` answers 409 with both versions, and logs it in the worker. `restoreSeed` warns in the page's console and resolves `{put: 0, refused}`, so the page still loads, and the console says why it was slow. The worker-state exercise checks both a seed it takes and one it refuses.
+
 ## One compile for every worker
 
 The sections below start several workers from one page: two lanes, their replacements, and throwaway workers. Given a URL in `wasm`, each worker fetches the wasm and compiles it on its own. agni's 53 MB build takes about a second to compile, so a page with two lanes paid that twice on every visit.

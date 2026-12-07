@@ -15,7 +15,7 @@ const pending = {
 
 const dist = fileURLToPath(new URL("./dist/", import.meta.url));
 const shots = join(dist, "screenshots/");
-const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".map": "application/json" };
+const types = { ".seed": "application/octet-stream", ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".map": "application/json" };
 
 const server = createServer((req, res) => {
   const path = normalize(new URL(req.url, "http://x").pathname).replace(/^\/+/, "") || "index.html";
@@ -167,6 +167,22 @@ async function drive(url) {
       `after the churn the serving worker held ${heapMB(restarts[0])} live in ${restarts[0] ? mb(restarts[0].memoryBytes) : "?"} of wasm memory; its replacement holds ${heapMB(after)} in ${after ? mb(after.memoryBytes) : "?"}; want the live heap under half the memory that restarted it (goapplib issue 117)`,
     );
 
+    // Seeded first visits (goapplib issue 281), each in a fresh context so the cache starts empty.
+    const seeded = await visitSeeded(browser, url, "state.seed");
+    check(
+      "seeded-first-visit",
+      !seeded.data.error && seeded.data.seed?.put > 0 && seeded.data.state?.restored === true && seeded.data.state?.ingestCount === 0 && seeded.data.state?.checksum === first.ingest?.checksum,
+      `seed put ${seeded.data.seed?.put} entries; then state ${JSON.stringify(seeded.data.state ?? seeded.data.error)}; want restored with ingestCount 0 and the first load's checksum`,
+    );
+    const stale = await visitSeeded(browser, url, "stale.seed");
+    check(
+      "stale-seed-refused-visibly",
+      !stale.data.error && stale.data.seed?.put === 0 && /built under "not-/.test(stale.data.seed?.refused ?? "") && stale.data.state?.ingestCount === 1 &&
+        stale.warnings.some((w) => w.includes("refused the seed")),
+      `seed ${JSON.stringify(stale.data.seed)}; state ${JSON.stringify(stale.data.state ?? stale.data.error)}; warnings ${JSON.stringify(stale.warnings)}; want a refusal naming both builds, a console warning, and an ingest`,
+    );
+    errors.push(...seeded.errors, ...stale.errors);
+
     check("console", errors.length === 0, errors.length ? errors.join(" | ") : "no console errors");
   } finally {
     await browser.close();
@@ -198,4 +214,20 @@ async function load(page, navigate) {
   await navigate();
   await page.waitForFunction(() => window.exercise?.done, null, { timeout: 120_000 });
   return page.evaluate(() => window.exercise);
+}
+
+async function visitSeeded(browser, url, seed) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const errors = [];
+  const warnings = [];
+  page.on("console", (m) => (m.type() === "error" ? errors : m.type() === "warning" ? warnings : []).push(m.text()));
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    const data = await load(page, () => page.goto(`${url}?seed=${seed}`));
+    await page.screenshot({ path: shots + `3-seeded-${seed.replace(".seed", "")}.png` });
+    return { data, errors, warnings };
+  } finally {
+    await context.close();
+  }
 }

@@ -4,3 +4,5 @@ export type { HeapStats } from "./protocol";
 export { filesFromDrop, filesFromFileList } from "./drop";
 export { startLane } from "./lane";
 export type { Lane, LaneOptions } from "./lane";
+export { restoreSeed } from "./seed";
+export type { SeedResult, RestoreSeedOptions } from "./seed";
