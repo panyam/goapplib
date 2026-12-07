@@ -17,12 +17,13 @@ func TestGzipFileServerLooksOnlyInsideRoot(t *testing.T) {
 	if err := os.MkdirAll(root, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	for p, body := range map[string]string{
-		filepath.Join(root, "app.js"):      "plain",
-		filepath.Join(root, "app.js.gz"):   "zipped",
-		filepath.Join(dir, "secret.js.gz"): "outside",
+	// app.js goes first, since a .gz older than its file counts as stale and isn't served.
+	for _, f := range []struct{ path, body string }{
+		{filepath.Join(root, "app.js"), "plain"},
+		{filepath.Join(root, "app.js.gz"), "zipped"},
+		{filepath.Join(dir, "secret.js.gz"), "outside"},
 	} {
-		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		if err := os.WriteFile(f.path, []byte(f.body), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}

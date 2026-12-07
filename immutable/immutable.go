@@ -1,0 +1,314 @@
+// Package immutable keeps the bytes of GET answers that their handler marked immutable, and sends
+// them again with no work (#280). Say a Connect handler answers GET /layers?key=abc in 7.6 MB, the
+// URL names the answer's content, and the handler sets "Cache-Control: max-age=31536000, immutable".
+// The next caller asking for the same URL gets the bytes from memory.
+//
+// A kept answer is compressed once more in the background, with the first of Options.Encoders that
+// the request accepts. That compression runs once per answer, so it can afford brotli or zstd at a
+// high level. The first caller still gets the handler's own answer at once, so it never waits on the
+// strong encoder. An answer the handler doesn't mark immutable passes through untouched, on the
+// handler's own compression.
+package immutable
+
+import (
+	"bytes"
+	"compress/gzip"
+	"container/list"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+
+	"github.com/andybalholm/brotli"
+	"github.com/klauspost/compress/zstd"
+	"github.com/panyam/goapplib/internal/acceptenc"
+)
+
+// An Encoder compresses a kept answer for one Content-Encoding.
+type Encoder struct {
+	// Name is the Content-Encoding token, such as "br", and the name the request's Accept-Encoding
+	// must allow.
+	Name string
+	// NewWriter returns a writer that compresses into dst. The cache closes it when the answer is
+	// written.
+	NewWriter func(dst io.Writer) (io.WriteCloser, error)
+}
+
+// Brotli compresses at quality, from 0 to 11. agni measured quality 5 on a 7.5 MB answer at 2.5 MB
+// in 168 ms, and quality 9 at the same size in 644 ms.
+func Brotli(quality int) Encoder {
+	return Encoder{Name: "br", NewWriter: func(dst io.Writer) (io.WriteCloser, error) {
+		return brotli.NewWriterLevel(dst, quality), nil
+	}}
+}
+
+// Zstd compresses at level, on zstd's own scale from 1 to 22. klauspost/compress maps it to the
+// nearest of its four speeds.
+func Zstd(level int) Encoder {
+	return Encoder{Name: "zstd", NewWriter: func(dst io.Writer) (io.WriteCloser, error) {
+		return zstd.NewWriter(dst, zstd.WithEncoderLevel(zstd.EncoderLevelFromZstd(level)))
+	}}
+}
+
+// Gzip compresses at level, as compress/gzip takes it. It suits a cache whose handler sends gzip at
+// its fastest level, so a client taking only gzip gets a smaller copy from the second ask on.
+func Gzip(level int) Encoder {
+	return Encoder{Name: "gzip", NewWriter: func(dst io.Writer) (io.WriteCloser, error) {
+		return gzip.NewWriterLevel(dst, level)
+	}}
+}
+
+// Options configures a Cache.
+type Options struct {
+	// MaxBytes caps the bytes of answer bodies the cache holds. Past it, the least recently used
+	// answer goes first. An answer bigger than MaxBytes is never kept. New panics when it is 0 or
+	// below.
+	MaxBytes int64
+	// Encoders lists the encodings to compress kept answers with, strongest first. A request gets the
+	// first one its Accept-Encoding allows. With none, the cache keeps only the handler's own bytes.
+	Encoders []Encoder
+	// DropHeaders names response headers that describe one request alone, such as a timing
+	// breakdown. The cache keeps an answer without them.
+	DropHeaders []string
+}
+
+// A Cache holds immutable answers for the handlers it wraps. One Cache may wrap several handlers,
+// since the key holds the whole request URI. It is safe for concurrent use.
+//
+// An answer is kept under its request URI, the encoding it was sent in, and a hash of the caller's
+// Authorization and Cookie headers. One person's answer then never reaches a caller that the handler
+// would answer differently, or refuse. Only a GET answered 200 with "immutable" in its
+// Cache-Control is kept.
+type Cache struct {
+	opts Options
+
+	mu    sync.Mutex
+	idle  *sync.Cond
+	held  int64
+	order *list.List
+	byKey map[string]*list.Element
+	// compressing holds the keys a background compression is writing.
+	compressing map[string]bool
+}
+
+type entry struct {
+	key    string
+	header http.Header
+	body   []byte
+}
+
+// New returns an empty Cache.
+func New(opts Options) *Cache {
+	if opts.MaxBytes <= 0 {
+		panic("immutable: New needs MaxBytes above 0")
+	}
+	c := &Cache{opts: opts, order: list.New(), byKey: map[string]*list.Element{}, compressing: map[string]bool{}}
+	c.idle = sync.NewCond(&c.mu)
+	return c
+}
+
+// backgroundKey marks a request the cache makes for itself.
+type backgroundKey struct{}
+
+// IsBackground reports whether ctx belongs to a request the cache made for itself, to get a plain
+// answer to compress. No client asked for it, so a handler or interceptor may skip work it does for
+// clients, such as timing or rate limits. The context keeps the first caller's values, less its
+// cancellation, so an access check sees the same caller.
+func IsBackground(ctx context.Context) bool {
+	return ctx.Value(backgroundKey{}) != nil
+}
+
+// Wrap answers a GET from the cache, or asks next and keeps its answer when next marked it
+// immutable. The first caller that accepts one of Options.Encoders gets next's own answer, and its
+// encoded copy is compressed in the background for the callers after it.
+//
+// The background compression asks next again, with the caller's request less its Accept-Encoding,
+// so next answers plain. It is kept only if next answers 200, plain and immutable again.
+func (c *Cache) Wrap(next http.Handler) http.Handler {
+	names := make([]string, len(c.opts.Encoders))
+	for i, e := range c.opts.Encoders {
+		names[i] = e.Name
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			next.ServeHTTP(w, r)
+			return
+		}
+		who := callerOf(r)
+		var enc *Encoder
+		encKey := ""
+		if allowed := acceptenc.Allowed(r.Header.Get("Accept-Encoding"), names); len(allowed) > 0 {
+			for i := range c.opts.Encoders {
+				if c.opts.Encoders[i].Name == allowed[0] {
+					enc = &c.opts.Encoders[i]
+					break
+				}
+			}
+			encKey = r.URL.RequestURI() + "\x00enc:" + enc.Name + "\x00" + who
+			if e := c.get(encKey); e != nil {
+				serve(w, e)
+				return
+			}
+		}
+		key := r.URL.RequestURI() + "\x00as-sent:" + r.Header.Get("Accept-Encoding") + "\x00" + who
+		if e := c.get(key); e != nil {
+			serve(w, e)
+			c.compressLater(enc, encKey, r, next)
+			return
+		}
+		rec := &teeWriter{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		if rec.status == http.StatusOK && isImmutable(w.Header()) {
+			c.put(&entry{key: key, header: c.keptHeader(w.Header()), body: rec.body.Bytes()})
+			c.compressLater(enc, encKey, r, next)
+		}
+	})
+}
+
+// Wait blocks until no background compression runs, for a test or a shutdown.
+func (c *Cache) Wait() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for len(c.compressing) > 0 {
+		c.idle.Wait()
+	}
+}
+
+func isImmutable(h http.Header) bool {
+	return strings.Contains(h.Get("Cache-Control"), "immutable")
+}
+
+func callerOf(r *http.Request) string {
+	who := sha256.Sum256([]byte(r.Header.Get("Authorization") + "\x00" + r.Header.Get("Cookie")))
+	return hex.EncodeToString(who[:8])
+}
+
+func (c *Cache) keptHeader(h http.Header) http.Header {
+	h = h.Clone()
+	for _, d := range c.opts.DropHeaders {
+		h.Del(d)
+	}
+	return h
+}
+
+func serve(w http.ResponseWriter, e *entry) {
+	for k, vs := range e.header {
+		w.Header()[k] = vs
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(e.body)
+}
+
+// compressLater compresses r's answer with enc in the background and keeps it under encKey. It does
+// nothing when enc is nil, when the copy is kept already, or when another request is compressing it.
+func (c *Cache) compressLater(enc *Encoder, encKey string, r *http.Request, next http.Handler) {
+	if enc == nil || c.get(encKey) != nil || !c.start(encKey) {
+		return
+	}
+	plain := r.Clone(context.WithValue(context.WithoutCancel(r.Context()), backgroundKey{}, true))
+	plain.Header.Del("Accept-Encoding")
+	go func() {
+		defer c.finish(encKey)
+		rec := httptest.NewRecorder()
+		next.ServeHTTP(rec, plain)
+		res := rec.Result()
+		if res.StatusCode != http.StatusOK || res.Header.Get("Content-Encoding") != "" || !isImmutable(res.Header) {
+			return
+		}
+		var b bytes.Buffer
+		cw, err := enc.NewWriter(&b)
+		if err != nil {
+			return
+		}
+		if _, err := cw.Write(rec.Body.Bytes()); err != nil || cw.Close() != nil {
+			return
+		}
+		h := c.keptHeader(res.Header)
+		h.Del("Content-Length")
+		h.Set("Content-Encoding", enc.Name)
+		if !strings.Contains(strings.Join(h.Values("Vary"), ","), "Accept-Encoding") {
+			h.Add("Vary", "Accept-Encoding")
+		}
+		c.put(&entry{key: encKey, header: h, body: b.Bytes()})
+	}()
+}
+
+// start claims key for one background compression, and reports false when another holds it.
+func (c *Cache) start(key string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.compressing[key] {
+		return false
+	}
+	c.compressing[key] = true
+	return true
+}
+
+func (c *Cache) finish(key string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.compressing, key)
+	c.idle.Broadcast()
+}
+
+func (c *Cache) get(key string) *entry {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	el, ok := c.byKey[key]
+	if !ok {
+		return nil
+	}
+	c.order.MoveToFront(el)
+	return el.Value.(*entry)
+}
+
+func (c *Cache) put(e *entry) {
+	n := int64(len(e.body))
+	if n > c.opts.MaxBytes {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.byKey[e.key]; ok {
+		return
+	}
+	c.byKey[e.key] = c.order.PushFront(e)
+	c.held += n
+	for c.held > c.opts.MaxBytes {
+		last := c.order.Back()
+		old := last.Value.(*entry)
+		c.order.Remove(last)
+		delete(c.byKey, old.key)
+		c.held -= int64(len(old.body))
+	}
+}
+
+// teeWriter sends a response on and keeps a copy of its body.
+type teeWriter struct {
+	http.ResponseWriter
+	status int
+	body   bytes.Buffer
+}
+
+func (t *teeWriter) WriteHeader(status int) {
+	t.status = status
+	t.ResponseWriter.WriteHeader(status)
+}
+
+func (t *teeWriter) Write(b []byte) (int, error) {
+	t.body.Write(b)
+	return t.ResponseWriter.Write(b)
+}
+
+func (t *teeWriter) Flush() {
+	if f, ok := t.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap lets http.ResponseController reach the writer underneath.
+func (t *teeWriter) Unwrap() http.ResponseWriter { return t.ResponseWriter }
