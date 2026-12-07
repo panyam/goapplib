@@ -8,8 +8,10 @@ require (
 	cloud.google.com/go/datastore v1.21.0
 	connectrpc.com/connect v1.19.1
 	github.com/alexedwards/scs/v2 v2.8.0
+	github.com/andybalholm/brotli v1.2.7
 	github.com/felixge/httpsnoop v1.0.4
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.27.3
+	github.com/klauspost/compress v1.20.2
 	github.com/panyam/goutils v0.1.17
 	github.com/panyam/oneauth v0.3.29
 	github.com/panyam/protoc-gen-dal v0.0.14
