@@ -17,6 +17,8 @@ goapplib/
 ├── register.go         # Register, RegisterGroup, RegisterFunc, RegisterHandler
 ├── muxbuilder.go       # Fluent MuxBuilder API
 ├── ratelimit.go        # Rate limiting middleware
+├── precompressed.go    # PrecompressedFileServer: .br/.zst/.gz copies beside static files
+├── immutable/          # Cache of immutable GET answers, compressed once per answer
 │
 ├── protos/             # Protocol Buffer definitions
 │   └── goapplib/v1/
@@ -168,6 +170,10 @@ A server-rendered page names its client-side islands in a `page.Spec`, written i
 ### 13a. Online Datastore Migrations
 
 `github.com/panyam/goapplib/dsmigrate` is a separate Go module that depends only on the Datastore client, so oneauth's stores and goapplib's content services can use it. Each kind gets a `Schema`: its current version and one upgrader per older version, with the version in each entity's `schema_version` property. `Get` and `GetAll` upgrade what they load and write it back only if the stored entity hasn't changed since the read, `Put` stamps the current version, and `Backfill` walks a kind while the app serves. The docsite's `reference/dsmigrate` page has the design.
+
+### 13b. Compressed Answers
+
+`PrecompressedFileServer` serves a `.br`, `.zst` or `.gz` copy written beside a static file. It picks the first of the server's encodings that the request accepts, and skips a copy older than its file. `GzipFileServer` is the gzip-only form and is deprecated. The `immutable` package keeps GET answers that a handler marked `immutable`, keyed by URI, encoding and caller. After the first ask it compresses a plain copy once in the background with brotli or zstd. Both came from agni (#279, #280). The docsite's `reference/compression` page has the details.
 
 ### 14. AuthService Integration (Deprecated)
 **Deprecated**: AuthService is now a thin pass-through to oneauth. For new code, use oneauth directly.
