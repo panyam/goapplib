@@ -120,6 +120,33 @@ resolve: (id) => id.startsWith("page:") ? { id, title: titleOf(id), position: { 
 
 `dock.show("page:/guide/islands/")` opens one, it can be placed anywhere, and a saved layout brings it back as long as `resolve` still knows it. The Panels menu lists the open ones under the registry's.
 
+## Popout windows
+
+A reader with two monitors pops a panel out into its own browser window: **Pop out** in the panel's ⋯ menu, or the ⧉ beside it in the Panels menu. **Dock** in the same menus brings it back, and so does `dock.place(id, {kind: "grid"})`. `dock.popOut(id)` does it from code, from the grid, a float or a drawer, and resolves false if the browser blocks the window.
+
+The panel's element moves into the window's document, so its state comes along: a Solid signal, typed text, a scroll position. The code still runs in the page, and anything it attached to the page's `document` doesn't hear events in the window. Four options handle that:
+
+- `popoutUrl` is the page the window opens at, `/popout.html` by default. dockview needs a same-origin page that loads, and an empty one is enough. A goapplib server mounts `goapplib.PopoutPage()` there: `mux.Handle(goapplib.PopoutPagePath, goapplib.PopoutPage())`.
+- `onDocument(doc, opened)` runs when a window's document opens and when it goes. Add key listeners there, and any `<style>` the app added after dockview copied the page's. For Solid panels, pass `solidPopoutEvents()` from `@panyam/tsappkit-solid`, which makes Solid's `onClick` and the rest work in the window.
+- `restorePopouts` says what a reload does with saved windows. `dock`, the default, brings each panel back into the grid group it left and opens no window. `reopen` lets dockview open them again, which a popup blocker may refuse, since no click asked for them.
+- `popouts: false` turns popouts off for the dock, and `PanelDef.popout: false` for one panel.
+
+The dock applies its theme to every open window, and its ⋯ menu opens in the window the ⋯ is in. A canvas needs rebuilding when it comes back, as the next section shows.
+
+```ts
+import { solidPopoutEvents } from "@panyam/tsappkit-solid";
+
+const solidEvents = solidPopoutEvents();
+const dock = createDock({
+  // ...
+  popoutUrl: "/popout.html",
+  onDocument: (doc, opened) => {
+    solidEvents(doc, opened);
+    if (opened) doc.addEventListener("keydown", shortcuts);
+  },
+});
+```
+
 ## Canvases and `moved`
 
 A canvas keeps drawing when its panel moves between the grid, a float and a drawer, since its element stays in the page's document. A dockview popout window is a different document. A canvas that has been through one may not draw again once the window closes, and which canvases survive differs between Chromium and WebKit ([Dock experiments](../dock-lab/) has the details). `moved` tells the app when to rebuild:
@@ -133,13 +160,13 @@ createDock({
 });
 ```
 
-`moved` runs after a panel ends up somewhere new, with its element already there. `to` and `from` are each a placement, `{kind: "popout"}`, or null for closed. It covers `place`, `show`, `toggle` and Reset layout, a tab the reader drags into a float, and popouts made or closed through `dock.api`. It isn't called for the layout the dock starts with, and a move that passes through closed on its way, such as a drawer to a float, reports only where it ended up.
+`moved` runs after a panel ends up somewhere new, with its element already there. `to` and `from` are each a placement, `{kind: "popout"}`, or null for closed. It covers `place`, `show`, `toggle` and Reset layout, a tab the reader drags into a float, and popouts, made by the dock or through `dock.api`, and closed. It isn't called for the layout the dock starts with, and a move that passes through closed on its way, such as a drawer to a float, reports only where it ended up.
 
 ## Solid panels
 
 Mount the Solid tree once into the element `hostFor` returns, and return that element every time. Solid's `render` appends, so rendering inside `hostFor` adds a second tree on each move. A closed panel's tree keeps running, since it's only detached. To tear it down, call `render`'s dispose function in `release` and build a fresh host next time. Solid listens for events on the document, so a click on a closed panel's element, which isn't in the document, does nothing.
 
-[Dock experiments](../dock-lab/) tries two things the dock doesn't do, pinned drawers and popout windows, and says why it doesn't.
+[Dock experiments](../dock-lab/) tries pinned drawers, which the dock doesn't do, and says why. It also keeps what the first popout experiment found, before the dock did popouts itself.
 
 ## Gotchas
 

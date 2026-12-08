@@ -11,6 +11,7 @@ import type {
 import { DRAWER_DEFAULT, DRAWER_EDGES, type DrawerEdge } from "./drawer.js";
 import { DrawerView, PANEL_DRAG_TYPE, type DrawerConfig } from "./drawerView.js";
 import {
+  dockPopouts,
   documentTheme,
   loadLayout,
   panelsToReconcile,
@@ -146,6 +147,33 @@ export interface DockOptions {
    * so it's for the mouse; dockview 8 closes the focused tab on Delete or Backspace (#254).
    */
   tab?: (options: CreateComponentOptions) => ITabRenderer | undefined;
+  /**
+   * Whether the reader can pop panels out into their own windows: Pop out in each ⋯ menu and a
+   * button on each Panels menu row, and `popOut`. Default true. `PanelDef.popout: false` turns it
+   * off for one panel.
+   */
+  popouts?: boolean;
+  /**
+   * The same-origin page a popout window opens at, before dockview moves the panel into it. It
+   * must load as HTML, and an empty page is enough. Default `/popout.html`. A goapplib server
+   * serves one with `goapplib.PopoutPage()`. dockview copies the page's stylesheets into it.
+   */
+  popoutUrl?: string;
+  /**
+   * What a saved layout's popout windows do on the next load. `dock` (the default) brings each
+   * popped-out panel back into the grid group it left, and opens no window. `reopen` lets
+   * dockview open them again, which calls `window.open` with no click, and a popup blocker may
+   * refuse it.
+   */
+  restorePopouts?: "dock" | "reopen";
+  /**
+   * Called with a popout window's document once a panel is in it (`opened` true), and again when
+   * the window goes (`opened` false), whether the reader docked the panel, closed the window, or the
+   * dock was disposed. Listeners on the page's document don't hear events in a popout, so an app
+   * adds its key listeners here, and copies `<style>` elements it adds after dockview copied the
+   * page's. tsappkit-solid's `solidPopoutEvents()` returns one for Solid's clicks.
+   */
+  onDocument?: (doc: Document, opened: boolean) => void;
 }
 
 /** A dock made by `createDock`. */
@@ -163,6 +191,14 @@ export interface Dock {
    * unknown id.
    */
   place(id: string, target: Placement): boolean;
+  /**
+   * Moves a panel into its own browser window. A panel in a drawer, or a closed one, goes into the
+   * grid first. Resolves true once the panel is in the window, and false, opening nothing, for an
+   * unknown id or one popouts are off for. When the browser blocks the window it resolves false
+   * and the panel stays in the grid. A panel already popped out comes to the front. `place` with
+   * `{kind: "grid"}` docks it again.
+   */
+  popOut(id: string): Promise<boolean>;
   /** Where a panel is now, or null when it's closed. A panel in a dockview popout reports `popout`. */
   where(id: string): PanelLocation | null;
   /** Opens a closed panel or closes an open one. False for an unknown id. */
@@ -569,6 +605,22 @@ export function createDock(opts: DockOptions): Dock {
     return true;
   };
 
+  const canPopOut = (id: string): boolean => opts.popouts !== false && !!defOf(id) && defOf(id)!.popout !== false;
+
+  const popOut = async (id: string): Promise<boolean> => {
+    if (!canPopOut(id)) return false;
+    if (where(id)?.kind === "popout") {
+      reveal(id);
+      return true;
+    }
+    if (where(id)?.kind !== "grid" && where(id)?.kind !== "float") batch(() => placeNow(id, { kind: "grid" }));
+    const panel = api.getPanel(id);
+    if (!panel) return false;
+    await api.addPopoutGroup(panel, { popoutUrl: opts.popoutUrl ?? "/popout.html" });
+    changed();
+    return where(id)?.kind === "popout";
+  };
+
   const toggle = (id: string): boolean => {
     if (!defOf(id)) return false;
     if (!where(id)) return show(id);
@@ -631,8 +683,10 @@ export function createDock(opts: DockOptions): Dock {
       return;
     }
     try {
-      api.fromJSON(saved.layout as Parameters<DockviewApi["fromJSON"]>[0]);
+      const { layout, orphans } = opts.restorePopouts === "reopen" ? { layout: saved.layout, orphans: [] } : dockPopouts(saved.layout);
+      api.fromJSON(layout as Parameters<DockviewApi["fromJSON"]>[0]);
       for (const panel of [...api.panels]) if (!defOf(panel.id)) api.removePanel(panel);
+      for (const id of orphans) if (defOf(id) && !where(id)) addToGrid(id);
       restoreDrawers(saved.drawers);
       for (const id of panelsToReconcile(saved.savedPanels, panels)) {
         if (!where(id)) enterDefault(id);
@@ -664,6 +718,7 @@ export function createDock(opts: DockOptions): Dock {
   // dock.api and by dockview itself as well as the dock's own.
   const sync = (notify = true): void => {
     if (disposed || quiet) return;
+    syncDocuments();
     const ids = new Set([...panels.map((p) => p.id), ...api.panels.map((p) => p.id), ...drawers.flatMap((d) => d.ids), ...seen.keys()]);
     for (const id of ids) {
       if (!defOf(id)) continue;
@@ -700,6 +755,44 @@ export function createDock(opts: DockOptions): Dock {
     save();
     sync();
   };
+
+  // ---- popout documents ----
+
+  // The document of each open popout window. Each new one gets the dock's theme, its Escape and
+  // click-outside listeners, and `onDocument`, and loses them when its window goes.
+  const popoutDocs = new Set<Document>();
+  const themeClass = (): string => (shownTheme === "dark" ? themeDark : themeLight).className;
+  const themePopout = (d: Document): void => {
+    const root = d.querySelector(".dv-popout-window");
+    if (!root) return;
+    for (const c of [...root.classList]) if (c.startsWith("dockview-theme-")) root.classList.remove(c);
+    root.classList.add(themeClass());
+  };
+  const documentOpened = (d: Document): void => {
+    popoutDocs.add(d);
+    themePopout(d);
+    d.addEventListener("keydown", escape);
+    d.addEventListener("pointerdown", outside, true);
+    opts.onDocument?.(d, true);
+  };
+  const documentClosed = (d: Document): void => {
+    popoutDocs.delete(d);
+    d.removeEventListener("keydown", escape);
+    d.removeEventListener("pointerdown", outside, true);
+    if (menu?.ownerDocument === d) closeMenu();
+    opts.onDocument?.(d, false);
+  };
+  function syncDocuments(): void {
+    const now = new Set<Document>();
+    for (const g of api.groups) {
+      const loc = g.api.location;
+      if (loc.type !== "popout" || !g.panels.length) continue;
+      const win = loc.getWindow();
+      if (win && !win.closed && win.document.querySelector(".dv-popout-window")) now.add(win.document);
+    }
+    for (const d of now) if (!popoutDocs.has(d)) documentOpened(d);
+    for (const d of [...popoutDocs]) if (!now.has(d)) documentClosed(d);
+  }
 
   const reset = (): void => {
     quiet++;
@@ -755,6 +848,7 @@ export function createDock(opts: DockOptions): Dock {
   const applyTheme = (): void => {
     shownTheme = theme();
     component.updateOptions({ theme: shownTheme === "dark" ? themeDark : themeLight });
+    for (const d of popoutDocs) themePopout(d);
   };
   // dockview re-applies class names and gap margins on every theme update, and other code on the
   // page may touch <html class> often, so the watchers apply only a change.
@@ -794,50 +888,53 @@ export function createDock(opts: DockOptions): Dock {
   doc.addEventListener("pointerdown", outside, true);
   cleanups.push(() => doc.removeEventListener("pointerdown", outside, true), closeMenu);
 
-  const moveItems = (id: string): [string, Placement | null][] => {
+  const moveItems = (id: string): [string, () => void][] => {
     const now = where(id);
     const from = now?.kind === "drawer" ? drawerById(now.drawer) : undefined;
-    const items: [string, Placement | null][] = [];
-    if (now?.kind !== "grid") items.push(["Dock", { kind: "grid" }]);
-    if (now?.kind !== "float") items.push(["Float", { kind: "float" }]);
+    const items: [string, () => void][] = [];
+    const to = (target: Placement) => () => void place(id, target);
+    if (now?.kind !== "grid") items.push(["Dock", to({ kind: "grid" })]);
+    if (now?.kind !== "float") items.push(["Float", to({ kind: "float" })]);
+    if (now?.kind !== "popout" && canPopOut(id)) items.push(["Pop out", () => void popOut(id)]);
     for (const edge of DRAWER_EDGES) {
-      for (const d of drawersOn(edge)) if (d !== from) items.push([`Move to ${d.title} (${edge})`, { kind: "drawer", edge, drawer: d.id }]);
+      for (const d of drawersOn(edge)) if (d !== from) items.push([`Move to ${d.title} (${edge})`, to({ kind: "drawer", edge, drawer: d.id })]);
     }
     for (const edge of DRAWER_EDGES) {
       // A panel alone in a drawer on this edge would only swap that drawer for an identical one.
       if (from?.edge === edge && from.ids.length === 1) continue;
-      items.push([drawersOn(edge).length ? `New drawer on the ${edge}` : `Move to ${edge} drawer`, { kind: "drawer", edge, drawer: newDrawerId(edge) }]);
+      items.push([drawersOn(edge).length ? `New drawer on the ${edge}` : `Move to ${edge} drawer`, to({ kind: "drawer", edge, drawer: newDrawerId(edge) })]);
     }
-    items.push(["Close", null]);
+    items.push(["Close", () => void toggle(id)]);
     return items;
   };
 
-  // The ⋯ menu for one panel: Dock, Float, each other drawer, a new drawer per edge and Close,
-  // leaving out where it is.
+  // The ⋯ menu for one panel: Dock, Float, Pop out, each other drawer, a new drawer per edge and
+  // Close, leaving out where it is. It opens in the ⋯'s own document, which is a popout's for a
+  // panel popped out.
   const moveMenu = (anchor: HTMLElement, id: string): void => {
     closeMenu();
-    const list = doc.createElement("div");
+    const mdoc = anchor.ownerDocument;
+    const list = mdoc.createElement("div");
     list.className = "dock-menu";
     list.setAttribute("role", "menu");
     list.dataset.panel = id;
     const r = anchor.getBoundingClientRect();
     Object.assign(list.style, { position: "fixed", left: `${Math.round(r.left)}px`, top: `${Math.round(r.bottom + 2)}px`, zIndex: "calc(var(--dv-overlay-z-index, 999) + 300)" });
-    for (const [label, target] of moveItems(id)) {
-      const b = doc.createElement("button");
+    for (const [label, act] of moveItems(id)) {
+      const b = mdoc.createElement("button");
       b.type = "button";
       b.className = "dock-menu-item";
       b.setAttribute("role", "menuitem");
       b.textContent = label;
       b.addEventListener("click", () => {
         closeMenu();
-        if (target) place(id, target);
-        else toggle(id);
+        act();
       });
       list.appendChild(b);
     }
-    doc.body.appendChild(list);
+    mdoc.body.appendChild(list);
     // A ⋯ near the window's right edge would push the menu off-screen, so it shifts left to fit.
-    const over = list.getBoundingClientRect().right - (doc.defaultView?.innerWidth ?? Infinity);
+    const over = list.getBoundingClientRect().right - (mdoc.defaultView?.innerWidth ?? Infinity);
     if (over > 0) list.style.left = `${Math.max(0, Math.round(r.left - over - 4))}px`;
     menu = list;
   };
@@ -901,7 +998,17 @@ export function createDock(opts: DockOptions): Dock {
       list.replaceChildren(
         ...listed.map((def) => {
           const at = where(def.id);
-          return item(`${at ? "✓" : "  "} ${def.title}${placementLabel(at)}`, "dock-panels-item", () => toggle(def.id));
+          const row = doc.createElement("div");
+          row.className = "dock-panels-row";
+          row.style.display = "flex";
+          row.append(item(`${at ? "✓" : "  "} ${def.title}${placementLabel(at)}`, "dock-panels-item", () => toggle(def.id)));
+          if (canPopOut(def.id)) {
+            const out = at?.kind === "popout";
+            const b = item(out ? "Dock" : "⧉", "dock-panels-popout", () => (out ? place(def.id, { kind: "grid" }) : void popOut(def.id)));
+            b.title = out ? "Dock" : "Pop out";
+            row.append(b);
+          }
+          return row;
         }),
         item("  Reset layout", "dock-panels-item dock-panels-reset", reset),
       );
@@ -931,6 +1038,7 @@ export function createDock(opts: DockOptions): Dock {
     api,
     show,
     place,
+    popOut,
     where,
     toggle,
     toggleDrawer(edge, open) {
@@ -962,6 +1070,7 @@ export function createDock(opts: DockOptions): Dock {
       // dockview reports layout changes a microtask late, so save now or lose the last change.
       save();
       disposed = true;
+      for (const d of [...popoutDocs]) documentClosed(d);
       for (const c of cleanups.splice(0)) c();
       for (const d of [...drawers]) {
         for (const id of d.ids) {

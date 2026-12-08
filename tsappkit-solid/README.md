@@ -13,6 +13,7 @@ It needs `@panyam/tsappkit` (any 0.x) and `solid-js` 1.9 or a later 1.x. It shar
 - **`SolidIsland`** is a tsappkit component that renders a Solid tree into an island's slot. It renders in `activate`, so the tree can use whatever was injected in `setupDependencies`, and disposes of it in `deactivate`. It replaces the placeholder Go rendered in the slot in the same task, so the slot never shows empty.
 - **`signalView`** makes a signal whose setter is a view method a presenter can call, such as `setPicks`.
 - **`useView`** attaches a view to a presenter's `Port` while the island is active and detaches it when the island goes.
+- **`solidPopoutEvents`** returns an `onDocument` callback for tsappkit-dock: `createDock({ ..., onDocument: solidPopoutEvents() })`. Solid listens for clicks on the page's document only, so without it a Solid panel popped out into its own window ignores clicks.
 
 An island that shows a presenter's history, mounted from an `IslandPage` registry:
 

@@ -32,6 +32,11 @@ export interface PanelDef {
    * unless this says a drawer or float.
    */
   defaultPlacement?: Placement;
+  /**
+   * Whether the reader can pop this panel out into its own window, from its ⋯ menu or the Panels
+   * menu. Default true. `DockOptions.popouts: false` turns popouts off for every panel.
+   */
+  popout?: boolean;
 }
 
 /**
@@ -198,4 +203,62 @@ export function documentTheme(doc: Document = document): "dark" | "light" {
   const forced = doc.documentElement.getAttribute("data-theme");
   const prefersDark = doc.defaultView?.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
   return resolveTheme(forced, prefersDark);
+}
+
+// The parts of dockview's saved JSON that dockPopouts reads and rewrites.
+interface SavedGroup {
+  id: string;
+  views: string[];
+  activeView?: string;
+}
+interface SavedNode {
+  type: "branch" | "leaf";
+  data: SavedNode[] | SavedGroup;
+  size?: number;
+  visible?: boolean;
+}
+interface SavedPopout {
+  gridReferenceGroup?: string;
+  data?: SavedGroup;
+  grid?: { root: SavedNode };
+}
+
+const leaves = (node: SavedNode | undefined, out: SavedNode[] = []): SavedNode[] => {
+  if (!node) return out;
+  if (node.type === "leaf") out.push(node);
+  else for (const child of node.data as SavedNode[]) leaves(child, out);
+  return out;
+};
+
+/**
+ * Rewrites a saved dockview layout so its popout windows come back docked. Each popout's panels
+ * join the grid group they were popped out of, which dockview keeps in the grid while the window is
+ * open, hidden when the window took its last panel. That group is shown again. `orphans` lists the
+ * panels of a popout whose grid group isn't in the layout, or whose window held several groups, for
+ * the caller to place. The layout passed in isn't changed, and one with no popouts comes back as is.
+ */
+export function dockPopouts(layout: unknown): { layout: unknown; orphans: string[] } {
+  const popouts = (layout as { popoutGroups?: SavedPopout[] })?.popoutGroups;
+  if (!popouts?.length) return { layout, orphans: [] };
+  const copy = JSON.parse(JSON.stringify(layout)) as { grid?: { root: SavedNode }; popoutGroups?: SavedPopout[]; activeGroup?: string };
+  const byId = new Map(leaves(copy.grid?.root).map((leaf) => [(leaf.data as SavedGroup).id, leaf]));
+  const orphans: string[] = [];
+  const gone = new Set<string>();
+  for (const p of copy.popoutGroups!) {
+    const groups = p.data ? [p.data] : leaves(p.grid?.root).map((l) => l.data as SavedGroup);
+    for (const g of groups) gone.add(g.id);
+    const views = groups.flatMap((g) => g.views);
+    const leaf = p.data && p.gridReferenceGroup ? byId.get(p.gridReferenceGroup) : undefined;
+    if (!leaf) {
+      orphans.push(...views);
+      continue;
+    }
+    const home = leaf.data as SavedGroup;
+    for (const v of views) if (!home.views.includes(v)) home.views.push(v);
+    home.activeView ??= p.data!.activeView ?? views[0];
+    delete leaf.visible;
+  }
+  delete copy.popoutGroups;
+  if (copy.activeGroup && gone.has(copy.activeGroup)) delete copy.activeGroup;
+  return { layout: copy, orphans };
 }
