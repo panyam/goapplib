@@ -197,3 +197,26 @@ func TestNewRefusesACacheWithNoRoom(t *testing.T) {
 	}()
 	New(Options{})
 }
+
+// Held counts what the cache keeps, and drops what it evicts. Each answer here is "/fixed", 6 bytes,
+// so a 10 byte cache keeps one.
+func TestHeldCountsWhatTheCacheKeeps(t *testing.T) {
+	var n atomic.Int32
+	c := New(Options{MaxBytes: 10})
+	h := c.Wrap(counting(&n))
+	if b, e := c.Held(); b != 0 || e != 0 {
+		t.Errorf("an empty cache holds %d bytes in %d answers", b, e)
+	}
+	get(h, http.MethodGet, "/fixed?k=1", "")
+	if b, e := c.Held(); b != 6 || e != 1 {
+		t.Errorf("after one answer the cache holds %d bytes in %d answers, want 6 in 1", b, e)
+	}
+	get(h, http.MethodGet, "/fixed?k=2", "")
+	if b, e := c.Held(); b != 6 || e != 1 {
+		t.Errorf("after a second answer evicts the first the cache holds %d bytes in %d answers, want 6 in 1", b, e)
+	}
+	get(h, http.MethodGet, "/plain", "")
+	if b, e := c.Held(); b != 6 || e != 1 {
+		t.Errorf("an answer not marked immutable changed the cache to %d bytes in %d answers", b, e)
+	}
+}
