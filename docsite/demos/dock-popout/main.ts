@@ -134,6 +134,13 @@ async function run(): Promise<void> {
 
   document.querySelector<HTMLButtonElement>("#panels .dock-panels-btn")!.click();
   const row = [...document.querySelectorAll<HTMLElement>("#panels .dock-panels-row")].find((r) => r.textContent!.includes("Canvas"));
+  const look = getComputedStyle(row!.querySelector(".dock-panels-popout")!);
+  answer(
+    "panels-look",
+    "The ⧉ has no button border or background, and the page's own colour for it wins",
+    look.borderTopWidth === "0px" && look.backgroundColor === "rgba(0, 0, 0, 0)" && look.color === "rgb(56, 189, 248)",
+    `${look.borderTopWidth} ${look.backgroundColor} ${look.color}`,
+  );
   row?.querySelector<HTMLButtonElement>(".dock-panels-popout")!.click();
   await until(() => !!windowOf("canvas"));
   answer("panels-out", "The Panels menu's ⧉ pops Canvas out again", dock.where("canvas")?.kind === "popout");

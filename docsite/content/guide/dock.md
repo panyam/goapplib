@@ -131,7 +131,7 @@ The panel's element moves into the window's document, so its state comes along: 
 - `restorePopouts` says what a reload does with saved windows. `dock`, the default, brings each panel back into the grid group it left and opens no window. `reopen` lets dockview open them again, which a popup blocker may refuse, since no click asked for them.
 - `popouts: false` turns popouts off for the dock, and `PanelDef.popout: false` for one panel.
 
-The dock applies its theme to every open window, and its ⋯ menu opens in the window the ⋯ is in. A canvas needs rebuilding when it comes back, as the next section shows.
+The dock applies its theme to every open window, and its ⋯ menu opens in the window the ⋯ is in. The Panels menu's ⧉ comes with a plain look (no border or background) through `:where()` rules, so an app's own `.dock-panels-popout` rules win. A canvas needs rebuilding when it comes back, as the next section shows.
 
 ```ts
 import { solidPopoutEvents } from "@panyam/tsappkit-solid";
