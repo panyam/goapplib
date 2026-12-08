@@ -1,5 +1,6 @@
 <!-- goapplib/templates/ProfilePage.html -->
-<!-- Base profile page template - extend this for your app's profile page -->
+<!-- Base profile page template. Load it directly and render BaseProfilePage,
+or namespace it and extend BaseProfilePage to replace any Profile* block. -->
 {{# include "./BasePage.html" #}}
 
 <!-- Override this for custom profile header -->
@@ -215,6 +216,7 @@
 
     <div class="flex flex-wrap gap-3">
         <form method="POST" action="/auth/logout?to=/">
+            {{ template "LogoutCsrfField" .Header }}
             <button type="submit"
                class="inline-flex items-center px-4 py-2 border border-red-300 dark:border-red-600 text-sm font-medium rounded-lg text-red-700 dark:text-red-400 bg-white dark:bg-gray-800 hover:bg-red-50 dark:hover:bg-red-900/20 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500 dark:focus:ring-offset-gray-800 transition-colors">
                 <svg class="h-4 w-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -227,8 +229,8 @@
 </div>
 {{ end }}
 
-<!-- Main body section for profile page -->
-{{ define "BodySection" }}
+<!-- Main body section for profile page. BaseProfilePage puts it in BasePage's BodySection. -->
+{{ define "ProfileBody" }}
 <div class="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 dark:from-gray-900 dark:to-gray-800 pt-20">
     <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div class="bg-white dark:bg-gray-800 shadow-xl rounded-2xl overflow-hidden border border-gray-200 dark:border-gray-700">
@@ -247,6 +249,4 @@
 </div>
 {{ end }}
 
-{{ define "BaseProfilePage" }}
-{{ template "BasePage" . }}
-{{ end }}
+{{# extend "BasePage" "BaseProfilePage" "BodySection" "ProfileBody" #}}

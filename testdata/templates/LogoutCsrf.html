@@ -1,0 +1,7 @@
+{{# namespace "H" "Header.html" #}}
+{{# namespace "P" "ProfilePage.html" #}}
+{{ define "Csrf" }}<input type="hidden" name="csrf_token" value="{{ .CsrfToken }}">{{ end }}
+{{# extend "H:HeaderActions" "CsrfHeaderActions" "H:LogoutCsrfField" "Csrf" #}}
+{{# extend "H:HeaderDrawerAuth" "CsrfDrawerAuth" "H:LogoutCsrfField" "Csrf" #}}
+{{# extend "H:HeaderActionsDrawer" "CsrfDrawer" "H:HeaderDrawerAuth" "CsrfDrawerAuth" #}}
+{{# extend "P:ProfileActions" "CsrfProfileActions" "P:LogoutCsrfField" "Csrf" #}}
