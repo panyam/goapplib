@@ -75,8 +75,8 @@ github.com/panyam/oneauth v0.3.30 h1:Om0ZJS2tP0qXdaVd47m0Th89mFzdV7SHhMRXEUaSkrk
 github.com/panyam/oneauth v0.3.30/go.mod h1:dZOBBPslvAyEZG9R7AaNB+VzsF1K2Id71x3KgrgbR+Y=
 github.com/panyam/protoc-gen-dal v0.0.14 h1:AgCfTvFVlIx4tts32UiFGnMgfGQzhRKqCsYJs19TPbA=
 github.com/panyam/protoc-gen-dal v0.0.14/go.mod h1:gJ2KF6xskqi4QHGsOkMwDboOQn/S+w+JhZAMgOLHLw8=
-github.com/panyam/templar v0.1.5 h1:s/j/0XsUJBRes+5H3WC1ljuPaS7Tdf9VdiLvRqwWw2c=
-github.com/panyam/templar v0.1.5/go.mod h1:6rSi3K1a3XPIl258Y8L++mdUwGkDJ/TeFkzAO0nXed8=
+github.com/panyam/templar v0.1.6 h1:FC7OIvjsa9JLSpeFYbANDvGc4BRmgIAodd+nGel5Tz0=
+github.com/panyam/templar v0.1.6/go.mod h1:6rSi3K1a3XPIl258Y8L++mdUwGkDJ/TeFkzAO0nXed8=
 github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 h1:GFCKgmp0tecUJ0sJuv4pzYCqS9+RGSn52M3FUwPs+uo=
 github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10/go.mod h1:t/avpk3KcrXxUnYOhZhMXJlSEyie6gQbtLq5NM3loB8=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
