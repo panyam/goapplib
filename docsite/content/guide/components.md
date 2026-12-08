@@ -66,3 +66,20 @@ An island that mounts later (`idle`, `visible`, `media:`, or any `lazy` registry
 - The store's first `count` event went out before the badge subscribed, so the badge reads `store.count` in `activate` and then follows the events.
 
 The islands guide covers [when each island mounts](../islands/#when-each-island-mounts), and why a component the page needs at startup shouldn't be deferred.
+
+## Keyboard shortcuts
+
+`KeyboardShortcutManager` gives a page its keys and a list of them, which the reader opens with `?`. Each feature registers its own keys when it starts and removes them when it stops:
+
+```ts
+const keys = new KeyboardShortcutManager();
+const off = keys.register([
+  { key: "l", description: "Show the layer list", category: "Board", handler: openLayers },
+  { key: "mod+g", description: "Show the Sheets drawer", category: "Page", handler: toggleDrawer },
+  { key: "Tab", description: "Next feature under the cursor", category: "Measure", listOnly: true, handler: () => {} },
+]);
+```
+
+A key names its modifiers. `mod` is ⌘ on a Mac and Ctrl elsewhere. A plain letter fires only with no modifier held, so `c` never takes ⌘C. The manager calls `preventDefault` only on a key a shortcut takes, so every other key, Escape included, reaches the page. A key in a text field belongs to the field unless the shortcut sets `inInputs`. When two shortcuts share a key, the one registered last whose `contextFilter` accepts the event runs, so a popup registers its arrow keys over the page's while it is open. A `listOnly` entry appears in the list and handles nothing, for a key some other code handles.
+
+The list styles itself. Its colours and sizes are `--tsappkit-keys-*` CSS variables, such as `--tsappkit-keys-bg` and `--tsappkit-keys-accent`, so an app themes it from its own stylesheet.

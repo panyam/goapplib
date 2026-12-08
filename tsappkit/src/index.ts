@@ -63,6 +63,7 @@ export { isInInputContext, hasModifierKeys, shouldIgnoreShortcut } from './DOMUt
 export {
     KeyboardShortcutManager,
     KeyboardState,
+    comboLabel,
 } from './KeyboardShortcutManager';
 export type {
     ShortcutConfig,
