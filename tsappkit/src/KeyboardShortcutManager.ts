@@ -99,6 +99,23 @@ function matches(c: Combo, e: KeyboardEvent): boolean {
     return !/^[a-z]$/.test(c.key) || !e.shiftKey;
 }
 
+// TEXT_TYPES are the input types a reader types into, which keep every key.
+const TEXT_TYPES = new Set(['', 'text', 'search', 'email', 'number', 'password', 'tel', 'url', 'date', 'datetime-local', 'month', 'time', 'week']);
+
+// focusTakes says the focused element uses the key itself. A text field takes every key. A checkbox,
+// a slider or a button takes Space, Enter and the arrows, and leaves a letter to the page, so a
+// reader who ticks a box can press a shortcut next.
+function focusTakes(target: HTMLElement | null, event: KeyboardEvent): boolean {
+    if (!target?.tagName) return false;
+    const tag = target.tagName.toLowerCase();
+    const control = event.key === ' ' || event.key === 'Enter' || event.key.startsWith('Arrow');
+    if (tag === 'input') {
+        return TEXT_TYPES.has((target as HTMLInputElement).type.toLowerCase()) || control;
+    }
+    if (tag === 'button' || tag === 'summary') return control;
+    return isInInputContext(target);
+}
+
 function isMac(): boolean {
     const nav = globalThis.navigator as (Navigator & { userAgentData?: { platform?: string } }) | undefined;
     const platform = nav?.userAgentData?.platform ?? nav?.platform ?? '';
@@ -226,7 +243,7 @@ export class KeyboardShortcutManager {
 
     private handleKeydown(event: KeyboardEvent): void {
         if (event.defaultPrevented) return;
-        const typing = isInInputContext(event.target as HTMLElement | null);
+        const typing = focusTakes(event.target as HTMLElement | null, event);
 
         if (event.key === 'Escape' && (this.helpOverlay || this.state !== KeyboardState.NORMAL)) {
             event.preventDefault();

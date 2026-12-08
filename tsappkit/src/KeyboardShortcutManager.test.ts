@@ -98,6 +98,26 @@ describe("KeyboardShortcutManager leaves keys it does not take", () => {
     expect(find).toHaveBeenCalledTimes(1);
   });
 
+  it("a focused checkbox or slider leaves letters to the shortcuts and keeps Space and the arrows", () => {
+    const letter = vi.fn();
+    const arrow = vi.fn();
+    manager([
+      { key: "l", handler: letter, description: "layers" },
+      { key: "ArrowDown", handler: arrow, description: "next" },
+      { key: " ", handler: arrow, description: "toggle" },
+    ]);
+    for (const type of ["checkbox", "range"]) {
+      const input = document.createElement("input");
+      input.type = type;
+      document.body.append(input);
+      press("l", {}, input);
+      expect(press("ArrowDown", {}, input).defaultPrevented).toBe(false);
+      expect(press(" ", {}, input).defaultPrevented).toBe(false);
+    }
+    expect(letter).toHaveBeenCalledTimes(2);
+    expect(arrow).not.toHaveBeenCalled();
+  });
+
   it("a listOnly entry never handles its key", () => {
     const handler = vi.fn();
     manager([{ key: "Tab", handler, description: "next hit", listOnly: true }]);
