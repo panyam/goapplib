@@ -315,7 +315,7 @@ describe("move menus", () => {
     dock.show("files");
     const btn = dock.api.getPanel("files")!.group.element.querySelector<HTMLButtonElement>(".dock-move-btn")!;
     btn.click();
-    expect(items()).toEqual(["Float", "Move to Log (bottom)", "Move to left drawer", "Move to right drawer", "Move to top drawer", "New drawer on the bottom", "Close"]);
+    expect(items()).toEqual(["Float", "Pop out", "Move to Log (bottom)", "Move to left drawer", "Move to right drawer", "Move to top drawer", "New drawer on the bottom", "Close"]);
     pick("Move to right drawer");
     expect(dock.where("files")).toEqual({ kind: "drawer", edge: "right", drawer: "right" });
     expect(document.querySelector(".dock-menu")).toBeNull();
@@ -325,7 +325,7 @@ describe("move menus", () => {
     const dock = make();
     dock.show("log");
     drawerEl("bottom")!.querySelector<HTMLElement>('[data-panel="log"] .dock-drawer-tab-menu')!.click();
-    expect(items()).toEqual(["Dock", "Float", "Move to left drawer", "Move to right drawer", "Move to top drawer", "Close"]);
+    expect(items()).toEqual(["Dock", "Float", "Pop out", "Move to left drawer", "Move to right drawer", "Move to top drawer", "Close"]);
     pick("Dock");
     expect(dock.where("log")).toEqual({ kind: "grid" });
   });
@@ -691,13 +691,14 @@ describe("several drawers on one edge (#286)", () => {
     const dock = rail();
     dock.show("checks");
     byId("checks")!.querySelector<HTMLElement>('[data-panel="checks"] .dock-drawer-tab-menu')!.click();
-    expect(items()).toEqual(["Dock", "Float", "Move to Review (right)", "Move to left drawer", "Move to top drawer", "Move to bottom drawer", "Close"]);
+    expect(items()).toEqual(["Dock", "Float", "Pop out", "Move to Review (right)", "Move to left drawer", "Move to top drawer", "Move to bottom drawer", "Close"]);
     document.querySelector(".dock-menu")!.remove();
 
     dock.show("rules");
     dock.api.getPanel("rules")!.group.element.querySelector<HTMLButtonElement>(".dock-move-btn")!.click();
     expect(items()).toEqual([
       "Float",
+      "Pop out",
       "Move to Checks (right)",
       "Move to Review (right)",
       "Move to left drawer",

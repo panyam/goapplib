@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  dockPopouts,
   loadLayout,
   panelsToPrune,
   panelsToReconcile,
@@ -153,5 +154,62 @@ describe("resolveTheme", () => {
   it("follows the OS scheme when unforced", () => {
     expect(resolveTheme(null, true)).toBe("dark");
     expect(resolveTheme(null, false)).toBe("light");
+  });
+});
+
+describe("dockPopouts (#294)", () => {
+  // A layout dockview saved with panel c popped out of b's group, and a popped out of its own
+  // group, which left a hidden placeholder in the grid.
+  const saved = () => ({
+    grid: {
+      root: {
+        type: "branch",
+        data: [
+          { type: "leaf", data: { views: [], id: "1" }, size: 500, visible: false },
+          { type: "leaf", data: { views: ["b"], activeView: "b", id: "2" }, size: 500 },
+        ],
+        size: 800,
+      },
+      width: 1000,
+      height: 800,
+      orientation: "HORIZONTAL",
+    },
+    panels: { a: { id: "a" }, b: { id: "b" }, c: { id: "c" } },
+    activeGroup: "4",
+    popoutGroups: [
+      { gridReferenceGroup: "2", url: "/popout.html", data: { views: ["c"], activeView: "c", id: "3" } },
+      { gridReferenceGroup: "1", url: "/popout.html", data: { views: ["a"], activeView: "a", id: "4" } },
+    ],
+  });
+
+  it("puts each popout's panels back in the grid group it left, and shows a hidden one again", () => {
+    const { layout, orphans } = dockPopouts(saved());
+    const root = (layout as ReturnType<typeof saved>).grid.root;
+    expect(root.data[0]).toEqual({ type: "leaf", data: { views: ["a"], activeView: "a", id: "1" }, size: 500 });
+    expect(root.data[1].data).toEqual({ views: ["b", "c"], activeView: "b", id: "2" });
+    expect((layout as Record<string, unknown>).popoutGroups).toBeUndefined();
+    expect((layout as Record<string, unknown>).activeGroup).toBeUndefined();
+    expect(orphans).toEqual([]);
+  });
+
+  it("leaves the saved object alone", () => {
+    const before = saved();
+    dockPopouts(before);
+    expect(before).toEqual(saved());
+  });
+
+  it("returns the panels of a popout whose grid group is gone, and of a window holding several groups", () => {
+    const s = saved() as Record<string, unknown>;
+    s.popoutGroups = [
+      { gridReferenceGroup: "9", data: { views: ["c"], id: "3" } },
+      { grid: { root: { type: "branch", data: [{ type: "leaf", data: { views: ["a"], id: "5" } }, { type: "leaf", data: { views: ["d"], id: "6" } }] } } },
+    ];
+    expect(dockPopouts(s).orphans).toEqual(["c", "a", "d"]);
+  });
+
+  it("passes a layout with no popouts through unchanged", () => {
+    const s = saved() as Record<string, unknown>;
+    delete s.popoutGroups;
+    expect(dockPopouts(s)).toEqual({ layout: s, orphans: [] });
   });
 });

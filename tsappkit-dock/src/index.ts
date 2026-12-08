@@ -1,5 +1,6 @@
 export { createDock, type Dock, type DockOptions, type DrawerInfo, type MoveInfo, type PanelLocation } from "./dock.js";
 export {
+  dockPopouts,
   documentTheme,
   loadLayout,
   panelsToPrune,
