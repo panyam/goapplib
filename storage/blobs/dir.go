@@ -181,7 +181,12 @@ func (d *Dir) PutEncoded(ctx context.Context, h Hash, enc string, r io.Reader) e
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), filepath.Join(d.root, filepath.FromSlash(er)))
+	root, err := os.OpenRoot(d.root)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return root.Rename(filepath.Base(tmp.Name()), er)
 }
 
 // OpenEncoded implements Store.
@@ -210,13 +215,18 @@ func (d *Dir) OpenEncoded(ctx context.Context, h Hash, enc string) (io.ReadClose
 	return f, fi.Size(), nil
 }
 
-// Has implements Store.
+// Has implements Store, through os.Root like Open.
 func (d *Dir) Has(ctx context.Context, h Hash) (bool, error) {
-	p, err := d.Path(h)
+	r, err := rel(h)
 	if err != nil {
 		return false, err
 	}
-	_, err = os.Stat(p)
+	root, err := os.OpenRoot(d.root)
+	if err != nil {
+		return false, err
+	}
+	defer root.Close()
+	_, err = root.Stat(r)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
