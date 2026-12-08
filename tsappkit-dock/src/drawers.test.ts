@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DockviewDidDropEvent, type DockviewGroupPanel } from "dockview-core";
 import { createDock, type Dock, type DockOptions } from "./dock.js";
+import { LONG_PRESS_MS, PANEL_DRAG_TYPE } from "./drawerView.js";
 import type { DockStorage, PanelDef, PanelSpec } from "./layout.js";
+
+type Position = "top" | "bottom" | "left" | "right" | "center";
 import { resizeObserved, sized } from "./testenv.js";
 
 const KEY = "drawer-dock";
@@ -815,6 +819,163 @@ describe("several drawers on one edge (#286)", () => {
     const dock = make({ storage, key: KEY });
     expect(dock.drawers()).toEqual([{ id: "bottom", edge: "bottom", title: "Log", panels: ["log", "page:a"], active: "page:a", open: false, size: 250 }]);
     expect(dock.where("page:a")).toEqual({ kind: "drawer", edge: "bottom", drawer: "bottom" });
+  });
+
+  describe("drops onto the grid and touch drags (#288)", () => {
+    // jsdom gives dockview's drop targets no size, so they never fire. These tests fire the events
+    // dockview would raise for a drag it didn't start, as the dock-rail demo does for real.
+    const dropOnDock = (dock: Dock, panel: string, position: Position, group?: DockviewGroupPanel, index?: number) => {
+      const dt = transfer();
+      dt.setData(PANEL_DRAG_TYPE, panel);
+      const nativeEvent = new Event("drop") as DragEvent;
+      Object.defineProperty(nativeEvent, "dataTransfer", { value: dt });
+      const component = (dock.api as unknown as { component: Record<string, { fire(e: unknown): void }> }).component;
+      let accepted = false;
+      const over = { nativeEvent, position, group, target: "content", getData: () => undefined, accept: () => void (accepted = true) };
+      (component._onUnhandledDragOver ?? component._onUnhandledDragOverEvent).fire(over);
+      component._onDidDrop.fire(new DockviewDidDropEvent({ nativeEvent, position, group, index, api: dock.api, getData: () => undefined }));
+      return accepted;
+    };
+    const groupOf = (dock: Dock, id: string) => dock.api.getPanel(id)!.group;
+
+    it("accepts a drawer tab over the grid and splits the group on the side it's dropped", () => {
+      const dock = rail();
+      calls = [];
+      expect(dropOnDock(dock, "checks", "right", groupOf(dock, "canvas"))).toBe(true);
+      expect(dock.where("checks")).toEqual({ kind: "grid" });
+      expect(byId("checks")).toBeNull();
+      expect(calls).toEqual(["release checks", "host checks"]);
+      expect(groupOf(dock, "checks")).not.toBe(groupOf(dock, "canvas"));
+      expect(dock.api.activePanel?.id).toBe("checks");
+    });
+
+    it("tabs a tab dropped on a group's center into that group, at the index dockview names", () => {
+      const dock = rail();
+      dock.show("rules");
+      dock.place("rules", { kind: "grid" });
+      dropOnDock(dock, "review", "center", groupOf(dock, "canvas"), 0);
+      expect(groupOf(dock, "review")).toBe(groupOf(dock, "canvas"));
+      expect(groupOf(dock, "canvas").panels.map((p) => p.id)[0]).toBe("review");
+    });
+
+    it("joins a float when dropped on one", () => {
+      const dock = rail();
+      dock.place("rules", { kind: "float" });
+      dropOnDock(dock, "review", "left", groupOf(dock, "rules"));
+      expect(dock.where("review")).toEqual({ kind: "float" });
+      expect(groupOf(dock, "review")).toBe(groupOf(dock, "rules"));
+    });
+
+    it("puts a tab dropped on the dock's own edge along that edge", () => {
+      const dock = rail();
+      dropOnDock(dock, "checks", "bottom");
+      expect(dock.where("checks")).toEqual({ kind: "grid" });
+      expect(dock.api.toJSON().grid.orientation).toBe("VERTICAL");
+      expect(groupOf(dock, "checks")).toBe(dock.api.groups[dock.api.groups.length - 1]);
+    });
+
+    it("leaves dockview's own drags and other drags alone", () => {
+      const dock = rail();
+      const component = (dock.api as unknown as { component: Record<string, { fire(e: unknown): void }> }).component;
+      let accepted = false;
+      const nativeEvent = new Event("dragover") as DragEvent;
+      Object.defineProperty(nativeEvent, "dataTransfer", { value: transfer() });
+      (component._onUnhandledDragOver ?? component._onUnhandledDragOverEvent).fire({ nativeEvent, position: "center", accept: () => void (accepted = true) });
+      expect(accepted).toBe(false);
+      dropOnDock(dock, "canvas", "left", groupOf(dock, "canvas"));
+      expect(dock.api.panels.map((p) => p.id)).toEqual(["canvas"]);
+    });
+
+    // jsdom has no PointerEvent or elementFromPoint. A pointer event is a MouseEvent given a
+    // pointerType, and the hit test is stubbed per test.
+    const pointer = (type: string, x: number, y: number, pointerType = "touch") => {
+      const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y });
+      Object.defineProperty(e, "pointerType", { value: pointerType });
+      return e as PointerEvent;
+    };
+    const hitting = (el: Element | null) => {
+      document.elementFromPoint = () => el;
+    };
+    const tabEl = (panel: string) => container.querySelector<HTMLElement>(`.dock-drawer-tab[data-panel="${panel}"]`)!;
+
+    afterEach(() => {
+      vi.useRealTimers();
+      delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+    });
+
+    it("drags a tab by a finger's long press onto a chip, lighting the chip while over it", () => {
+      vi.useFakeTimers();
+      const dock = rail();
+      dock.show("checks");
+      const chip = document.createElement("button");
+      document.body.appendChild(chip);
+      dock.dropTarget(chip, "review");
+      hitting(null);
+      tabEl("checks").dispatchEvent(pointer("pointerdown", 900, 20));
+      vi.advanceTimersByTime(LONG_PRESS_MS);
+      expect(tabEl("checks").classList.contains("dock-drawer-tab-dragging")).toBe(true);
+      expect(document.querySelector(".dock-drawer-tab-ghost")?.textContent).toBe("Checks");
+      hitting(chip.appendChild(document.createElement("span")));
+      document.dispatchEvent(pointer("pointermove", 40, 300));
+      expect(chip.classList.contains("dock-drop-over")).toBe(true);
+      document.dispatchEvent(pointer("pointerup", 40, 300));
+      expect(chip.classList.contains("dock-drop-over")).toBe(false);
+      expect(document.querySelector(".dock-drawer-tab-ghost")).toBeNull();
+      expect(dock.where("checks")).toEqual({ kind: "drawer", edge: "right", drawer: "review" });
+      chip.remove();
+    });
+
+    it("drops a finger-dragged tab on another drawer's strip", () => {
+      vi.useFakeTimers();
+      const dock = rail();
+      dock.show("checks");
+      hitting(null);
+      tabEl("checks").dispatchEvent(pointer("pointerdown", 900, 20));
+      vi.advanceTimersByTime(LONG_PRESS_MS);
+      hitting(byId("review")!.querySelector(".dock-drawer-tabs"));
+      document.dispatchEvent(pointer("pointermove", 800, 20));
+      document.dispatchEvent(pointer("pointerup", 800, 20));
+      expect(tabsOf("review")).toEqual(["review", "checks"]);
+    });
+
+    it("does nothing when the finger moves before the press is long, lets go early, or drops on no target", () => {
+      vi.useFakeTimers();
+      const dock = rail();
+      dock.show("checks");
+      const chip = document.createElement("button");
+      document.body.appendChild(chip);
+      dock.dropTarget(chip, "review");
+      hitting(chip);
+
+      tabEl("checks").dispatchEvent(pointer("pointerdown", 900, 20));
+      document.dispatchEvent(pointer("pointermove", 900, 60));
+      vi.advanceTimersByTime(LONG_PRESS_MS);
+      expect(tabEl("checks").classList.contains("dock-drawer-tab-dragging")).toBe(false);
+      document.dispatchEvent(pointer("pointerup", 40, 300));
+
+      tabEl("checks").dispatchEvent(pointer("pointerdown", 900, 20));
+      document.dispatchEvent(pointer("pointerup", 900, 20));
+      vi.advanceTimersByTime(LONG_PRESS_MS);
+      expect(document.querySelector(".dock-drawer-tab-ghost")).toBeNull();
+
+      tabEl("checks").dispatchEvent(pointer("pointerdown", 900, 20));
+      vi.advanceTimersByTime(LONG_PRESS_MS);
+      hitting(null);
+      document.dispatchEvent(pointer("pointerup", 500, 500));
+      expect(dock.where("checks")).toEqual({ kind: "drawer", edge: "right", drawer: "checks" });
+      expect(tabEl("checks").classList.contains("dock-drawer-tab-dragging")).toBe(false);
+      chip.remove();
+    });
+
+    it("leaves a mouse press to the browser's own drag", () => {
+      vi.useFakeTimers();
+      const dock = rail();
+      dock.show("checks");
+      tabEl("checks").dispatchEvent(pointer("pointerdown", 900, 20, "mouse"));
+      vi.advanceTimersByTime(LONG_PRESS_MS);
+      expect(document.querySelector(".dock-drawer-tab-ghost")).toBeNull();
+      expect(tabEl("checks").draggable).toBe(true);
+    });
   });
 });
 

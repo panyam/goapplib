@@ -50,7 +50,7 @@ Each demo below runs in your browser. It's built from [`docsite/demos/`](https:/
 </div>
 <div class="feature-card">
 <h3>A rail of drawers</h3>
-<p>Each chip on a right rail opens its own drawer of tabs. Move a panel into a chip's drawer or a new one, or drag a drawer tab onto a chip, and the chips follow.</p>
+<p>Each chip on a right rail opens its own drawer of tabs. Move a panel into a chip's drawer or a new one, or drag a drawer tab onto a chip or into the grid, and the chips follow. On a phone, hold a tab to drag it.</p>
 <p><a href="{{.Site.PathPrefix}}/guide/dock/#several-drawers-on-one-edge">Guide</a> · <a href="{{ assetURL "static/demos/dock-rail/index.html" }}">Open</a> · <a href="https://github.com/panyam/goapplib/tree/main/docsite/demos/dock-rail">Source</a></p>
 </div>
 <div class="feature-card">

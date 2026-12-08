@@ -15,7 +15,7 @@ export {
   type SavedDrawer,
   type SavedDrawers,
 } from "./layout.js";
-export { PANEL_DRAG_TYPE, type DrawerConfig } from "./drawerView.js";
+export { LONG_PRESS_MS, PANEL_DRAG_TYPE, type DrawerConfig } from "./drawerView.js";
 export {
   clampSize,
   closesOnRelease,
