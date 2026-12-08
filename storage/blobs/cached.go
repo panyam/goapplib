@@ -2,8 +2,10 @@ package blobs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"os"
 	"time"
 )
 
@@ -41,6 +43,7 @@ func NewCached(remote Store, local *Dir, opts ...CachedOption) *Cached {
 var (
 	_ Linker  = (*Cached)(nil)
 	_ Aliases = (*Cached)(nil)
+	_ Filer   = (*Cached)(nil)
 )
 
 // Alias implements Aliases from the local Dir, so each server keeps its own aliases. A server
@@ -94,6 +97,66 @@ func (c *Cached) Has(ctx context.Context, h Hash) (bool, error) {
 		return ok, err
 	}
 	return c.remote.Has(ctx, h)
+}
+
+// Stat implements Store. It answers from the local copy when there is one, and asks the remote
+// otherwise, without fetching the blob.
+func (c *Cached) Stat(ctx context.Context, h Hash) (int64, error) {
+	if ok, err := c.local.Has(ctx, h); err != nil {
+		return 0, err
+	} else if ok {
+		return c.local.Stat(ctx, h)
+	}
+	return c.remote.Stat(ctx, h)
+}
+
+// OpenFile implements Filer. It fetches the blob first when the local Dir lacks it.
+func (c *Cached) OpenFile(ctx context.Context, h Hash) (*os.File, error) {
+	if err := c.fill(ctx, h); err != nil {
+		return nil, err
+	}
+	return c.local.OpenFile(ctx, h)
+}
+
+// PutEncoded implements Store. It keeps the copy in the local Dir, fetching the blob there first
+// if needed, then sends it to the remote, and returns after both hold it.
+func (c *Cached) PutEncoded(ctx context.Context, h Hash, enc string, r io.Reader) error {
+	if err := CheckEncoding(enc); err != nil {
+		return err
+	}
+	if err := c.fill(ctx, h); err != nil {
+		return err
+	}
+	if err := c.local.PutEncoded(ctx, h, enc, r); err != nil {
+		return err
+	}
+	f, _, err := c.local.OpenEncoded(ctx, h, enc)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return c.remote.PutEncoded(ctx, h, enc, f)
+}
+
+// OpenEncoded implements Store. On a local miss it fetches the copy from the remote and keeps it,
+// with its blob.
+func (c *Cached) OpenEncoded(ctx context.Context, h Hash, enc string) (io.ReadCloser, int64, error) {
+	rc, n, err := c.local.OpenEncoded(ctx, h, enc)
+	if !errors.Is(err, ErrNotFound) {
+		return rc, n, err
+	}
+	remote, _, err := c.remote.OpenEncoded(ctx, h, enc)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer remote.Close()
+	if err := c.fill(ctx, h); err != nil {
+		return nil, 0, err
+	}
+	if err := c.local.PutEncoded(ctx, h, enc, remote); err != nil {
+		return nil, 0, err
+	}
+	return c.local.OpenEncoded(ctx, h, enc)
 }
 
 // Sweep implements Store, and returns how many blobs it removed from the remote. It calls each

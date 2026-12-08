@@ -130,6 +130,77 @@ func RunStore(t *testing.T, newFixture Factory) {
 		}
 	})
 
+	t.Run("StatReportsTheSize", func(t *testing.T) {
+		s := newFixture(t).Store
+		for _, data := range [][]byte{{}, []byte("hello"), random(t, 1<<20)} {
+			if n, err := s.Stat(ctx, put(t, s, data)); err != nil || n != int64(len(data)) {
+				t.Errorf("Stat of %d bytes = %d, %v", len(data), n, err)
+			}
+		}
+		if _, err := s.Stat(ctx, blobs.HashOf([]byte("never stored"))); !errors.Is(err, blobs.ErrNotFound) {
+			t.Errorf("Stat of a missing blob = %v, want ErrNotFound", err)
+		}
+		if _, err := s.Stat(ctx, "sha256:../../etc/passwd"); !errors.Is(err, blobs.ErrInvalidHash) {
+			t.Errorf("Stat of a malformed hash = %v, want ErrInvalidHash", err)
+		}
+	})
+
+	t.Run("EncodedCopyRoundTrip", func(t *testing.T) {
+		s := newFixture(t).Store
+		h := put(t, s, []byte("the identity bytes"))
+		for _, copy := range [][]byte{[]byte("a br copy"), []byte("a newer br copy, which replaces it")} {
+			if err := s.PutEncoded(ctx, h, "br", bytes.NewReader(copy)); err != nil {
+				t.Fatalf("PutEncoded = %v", err)
+			}
+			got, n, err := readEncoded(s, h, "br")
+			if err != nil || !bytes.Equal(got, copy) || n != int64(len(copy)) {
+				t.Errorf("OpenEncoded = %q (size %d), %v; want %q", got, n, err, copy)
+			}
+		}
+		if _, _, err := readEncoded(s, h, "gzip"); !errors.Is(err, blobs.ErrNotFound) {
+			t.Errorf("OpenEncoded of a copy never put = %v, want ErrNotFound", err)
+		}
+		if got, err := read(s, h); err != nil || string(got) != "the identity bytes" {
+			t.Errorf("Open after PutEncoded = %q, %v", got, err)
+		}
+	})
+
+	t.Run("EncodedCopyNeedsItsBlobAndAToken", func(t *testing.T) {
+		s := newFixture(t).Store
+		if err := s.PutEncoded(ctx, blobs.HashOf([]byte("never stored")), "br", strings.NewReader("x")); !errors.Is(err, blobs.ErrNotFound) {
+			t.Errorf("PutEncoded for a missing blob = %v, want ErrNotFound", err)
+		}
+		h := put(t, s, []byte("x"))
+		for _, enc := range []string{"", "BR", "../br", "b.r", "-br", strings.Repeat("b", 33)} {
+			if err := s.PutEncoded(ctx, h, enc, strings.NewReader("x")); !errors.Is(err, blobs.ErrInvalidEncoding) {
+				t.Errorf("PutEncoded(%q) = %v, want ErrInvalidEncoding", enc, err)
+			}
+			if _, _, err := s.OpenEncoded(ctx, h, enc); !errors.Is(err, blobs.ErrInvalidEncoding) {
+				t.Errorf("OpenEncoded(%q) = %v, want ErrInvalidEncoding", enc, err)
+			}
+		}
+	})
+
+	t.Run("SweepRemovesCopiesWithTheirBlob", func(t *testing.T) {
+		f := newFixture(t)
+		kept, swept := put(t, f.Store, []byte("kept")), put(t, f.Store, []byte("swept"))
+		for _, h := range []blobs.Hash{kept, swept} {
+			if err := f.Store.PutEncoded(ctx, h, "br", strings.NewReader("copy of "+string(h))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f.Later(t, time.Hour)
+		if n, err := f.Store.Sweep(ctx, 10*time.Minute, keep(kept)); err != nil || n != 1 {
+			t.Fatalf("Sweep = %d, %v; want 1, since copies don't count", n, err)
+		}
+		if _, _, err := readEncoded(f.Store, kept, "br"); err != nil {
+			t.Errorf("the kept blob's copy = %v, want it kept", err)
+		}
+		if _, _, err := readEncoded(f.Store, swept, "br"); !errors.Is(err, blobs.ErrNotFound) {
+			t.Errorf("the swept blob's copy = %v, want ErrNotFound", err)
+		}
+	})
+
 	t.Run("ConcurrentPutsOfTheSameBytes", func(t *testing.T) {
 		s := newFixture(t).Store
 		data := random(t, 64<<10)
@@ -175,6 +246,16 @@ func read(s blobs.Store, h blobs.Hash) ([]byte, error) {
 	}
 	defer rc.Close()
 	return io.ReadAll(rc)
+}
+
+func readEncoded(s blobs.Store, h blobs.Hash, enc string) ([]byte, int64, error) {
+	rc, n, err := s.OpenEncoded(context.Background(), h, enc)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rc.Close()
+	b, err := io.ReadAll(rc)
+	return b, n, err
 }
 
 func keep(hs ...blobs.Hash) blobs.Referrer {

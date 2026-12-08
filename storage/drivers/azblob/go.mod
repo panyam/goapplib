@@ -8,7 +8,7 @@ require (
 	github.com/Azure/azure-sdk-for-go/sdk/azcore v1.24.0
 	github.com/Azure/azure-sdk-for-go/sdk/azidentity v1.15.0
 	github.com/Azure/azure-sdk-for-go/sdk/storage/azblob v1.8.3
-	github.com/panyam/goapplib/storage v0.8.9
+	github.com/panyam/goapplib/storage v0.8.10
 	golang.org/x/oauth2 v0.38.0
 )
 
