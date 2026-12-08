@@ -136,8 +136,10 @@ const CSS = `
 .tsappkit-keys-head h2 { margin: 0; font-size: 1.15em; }
 .tsappkit-keys-close { border: 0; background: transparent; color: inherit; font-size: 1.3em; line-height: 1; cursor: pointer; padding: 2px 6px; }
 .tsappkit-keys-panel h3 { margin: 12px 0 4px; font-size: 1em; color: var(--tsappkit-keys-muted, #475569); }
-.tsappkit-keys-row { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0;
-  border-bottom: 1px solid var(--tsappkit-keys-rule, #e2e8f0); }
+.tsappkit-keys-row { display: flex; width: 100%; justify-content: space-between; gap: 16px; padding: 4px 6px; border: 0;
+  border-bottom: 1px solid var(--tsappkit-keys-rule, #e2e8f0); background: transparent; color: inherit; font: inherit; text-align: left; }
+button.tsappkit-keys-row { cursor: pointer; }
+button.tsappkit-keys-row:hover, button.tsappkit-keys-row:focus-visible { background: var(--tsappkit-keys-hover, rgba(37, 99, 235, .1)); }
 .tsappkit-keys-panel kbd, .tsappkit-keys-indicator kbd { font: 12px/1.4 ui-monospace, monospace; white-space: nowrap; padding: 1px 6px;
   border-radius: 4px; background: var(--tsappkit-keys-kbd-bg, #e2e8f0); color: var(--tsappkit-keys-kbd-fg, #0f172a); }
 .tsappkit-keys-foot { margin: 12px 0 0; font-size: .9em; color: var(--tsappkit-keys-muted, #475569); }
@@ -444,8 +446,18 @@ export class KeyboardShortcutManager {
         for (const [category, shortcuts] of categories) {
             panel.append(el('h3', undefined, category));
             for (const s of shortcuts) {
-                const row = el('div', 'tsappkit-keys-row');
+                // A row whose shortcut runs alone is a button, so a reader with no keyboard can run it
+                // from the list. A listOnly key or one that waits for a number is text.
+                const runs = !s.listOnly && !s.requiresArgs;
+                const row = el(runs ? 'button' : 'div', 'tsappkit-keys-row');
                 row.append(el('span', undefined, s.description), el('kbd', undefined, comboLabel(s.key) + (s.requiresArgs ? ' <number>' : '')));
+                if (row instanceof HTMLButtonElement) {
+                    row.type = 'button';
+                    row.addEventListener('click', () => {
+                        this.hideHelp();
+                        this.executeShortcut(s);
+                    });
+                }
                 panel.append(row);
             }
         }

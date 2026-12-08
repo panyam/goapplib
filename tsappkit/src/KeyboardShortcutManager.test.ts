@@ -175,6 +175,20 @@ describe("KeyboardShortcutManager help", () => {
     expect(help()?.className).toContain("tsappkit-keys");
   });
 
+  it("a row runs its shortcut when clicked, and a listOnly row is text", () => {
+    const handler = vi.fn();
+    manager([
+      { key: "l", handler, description: "Show the layer list" },
+      { key: "Tab", handler: () => {}, description: "Next feature", listOnly: true },
+    ]);
+    press("?", { shiftKey: true });
+    const rows = [...(help()?.querySelectorAll(".tsappkit-keys-row") ?? [])];
+    expect(rows.map((r) => r.tagName)).toEqual(["BUTTON", "DIV"]);
+    (rows[0] as HTMLButtonElement).click();
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(help()).toBeNull();
+  });
+
   it("helpKey null leaves ? to the page", () => {
     manager([], { helpKey: null });
     expect(press("?", { shiftKey: true }).defaultPrevented).toBe(false);
