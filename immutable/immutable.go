@@ -178,6 +178,15 @@ func (c *Cache) Wait() {
 	}
 }
 
+// Held reports the bytes the cache holds and how many answers it keeps, each encoding of an answer
+// counted on its own, so a host can say what the cache costs in memory. An answer a background
+// compression is still writing counts once it is kept.
+func (c *Cache) Held() (bytes int64, entries int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.held, len(c.byKey)
+}
+
 func isImmutable(h http.Header) bool {
 	return strings.Contains(h.Get("Cache-Control"), "immutable")
 }
