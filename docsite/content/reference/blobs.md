@@ -15,11 +15,12 @@ A hash is `sha256:` and 64 lowercase hex digits, agni's format. A malformed hash
 
 ## The interface
 
-`Store` has four methods:
+`Store` has seven methods:
 
 - `Put` streams the contents in and returns their hash. Putting contents the store already holds writes nothing new. It does refresh the blob's age, though. Without that, a sweep could remove an old blob in the moment after a client uploaded it again and before the client's record named it. agni's `BlobDir` has that gap.
 - `Open` returns a reader that hashes as it goes. If the bytes no longer match, the last read returns `ErrCorrupt` instead of `io.EOF`. Only a caller who reads to the end gets the check, which is the case for every copy and every hash.
-- `Has` reports whether a blob is there.
+- `Has` reports whether a blob is there, and `Stat` gives its size without reading it.
+- `PutEncoded` and `OpenEncoded` keep a precompressed copy of a blob, such as `br`, beside it. A copy isn't named by its own hash, and the store doesn't check it, so the caller promises it decodes to the blob's bytes. `PutEncoded` needs the blob stored first. A bucket keeps the copy as `<blob key>.<enc>`, and `Dir` as `<blob file>.<enc>`.
 - `Sweep` removes blobs. The next section covers it.
 
 `Linker` adds `Link`, for a store on the server's disk. It hard-links a blob into a folder, so a snapshot's view takes no extra space, and copies when the filesystem refuses links. A linked file keeps its contents after the sweep removes the blob, because a hard link is a second name for the same file.
@@ -30,7 +31,7 @@ Several things own blobs in one store: an app's designs, and the mounts registry
 
 If any referrer fails, `Sweep` removes nothing and returns the error. A referrer that couldn't reach its own records doesn't know what is in use, and treating that as "nothing" would delete live files.
 
-The folder store's sweep also removes temp files older than the grace period, which a crashed `Put` left behind.
+A blob's encoded copies go with it, and don't count in the number `Sweep` returns. A copy whose blob went some other way, such as by hand, goes once it is older than the grace period. The folder store's sweep also removes temp files older than the grace period, which a crashed `Put` left behind.
 
 ## Manifests
 
@@ -72,6 +73,24 @@ store := blobs.NewCached(remote, local, blobs.WithMaxAge(7*24*time.Hour))
 ```
 
 `blobstest.RunCached` runs `RunStore` and `RunLinker` on a `Cached` over any remote, and then the checks above: a lost local folder, a corrupt remote blob, the sweep and the max age. A `Dir`, `s3blobs` and `gcsblobs` all run it as the remote. `RunLinker` checks `Link` alone, and `Dir` runs it too.
+
+## Serving blobs
+
+A viewer asks for a small catalog of hashes, then fetches each part it shows by hash. `Handler(store, opts)` serves `GET` and `HEAD` at any path whose last segment is the hash, such as `/parts/sha256:ab12...`, and never holds a blob in memory:
+
+```go
+mux.Handle("/parts/", blobs.Handler(store, blobs.HandlerOptions{
+	Allow: blobs.AllowToken(key),
+	Type:  func(h blobs.Hash) string { return "application/x-layer" },
+}))
+```
+
+- A blob never changes, so every answer is cached for a year as immutable, with the hash as its ETag. A matching `If-None-Match` answers 304 without touching the store.
+- A request whose `Accept-Encoding` takes one of `opts.Encodings` (default `br`, `zstd`, `gzip`) gets the store's copy in that encoding, with `Content-Encoding` set. Every answer carries `Vary: Accept-Encoding`.
+- A `Filer` (`Dir`, or `Cached` after it fills its local copy) serves the file through `http.ServeContent`, so the kernel sends it and `Range` works. Any other store streams the blob through a 32 KB buffer, with `Content-Length` from `Stat`. A test serves a 64 MB blob both ways and allocates under 1 MB, against 165 MB for a handler that reads the blob whole.
+- `Allow` runs before the store is touched, and an error answers 403. A nil `Allow` refuses everything, since a hash that leaks into a log is otherwise enough to read the blob. `AllowAll` serves anyone who has the hash. `MintToken(key, hash, subject, exp)` signs a token for one hash, and `AllowToken(key)` requires it as `?t=`. An app mints them on the call that lists the hashes.
+
+`MemoryCache` keeps the blobs it opened most recently in memory, up to a byte cap, in front of a store that holds them all. It may evict, since losing a cached copy costs only a fetch.
 
 ## Blobs and wasmhost's caches
 

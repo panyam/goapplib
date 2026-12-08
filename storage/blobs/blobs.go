@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"os"
 	"strings"
 	"time"
 )
@@ -57,6 +58,10 @@ var (
 	// io.EOF.
 	ErrCorrupt = errors.New("blobs: contents don't match the hash")
 
+	// ErrInvalidEncoding means an encoding name isn't a lowercase token of letters, digits and
+	// '-', such as "br" or "gzip". Only such a name can be part of a key or a file name.
+	ErrInvalidEncoding = errors.New("blobs: invalid encoding name")
+
 	// ErrInvalidManifest means a manifest has a path that is absolute, unclean or climbs out,
 	// a duplicate path, or a malformed hash.
 	ErrInvalidManifest = errors.New("blobs: invalid manifest")
@@ -78,11 +83,46 @@ type Store interface {
 	// Has reports whether the store holds h.
 	Has(ctx context.Context, h Hash) (bool, error)
 
+	// Stat returns the size of h's blob in bytes without reading it, or ErrNotFound when the
+	// store doesn't hold it. Handler sends it as Content-Length.
+	Stat(ctx context.Context, h Hash) (int64, error)
+
+	// PutEncoded keeps what r yields as h's copy in encoding enc, such as "br", beside the blob,
+	// and replaces any copy of h in enc already there. A copy isn't named by its own hash and the
+	// store doesn't check it: the caller promises that decoding it gives h's bytes. h must be
+	// stored already, or PutEncoded returns ErrNotFound. enc must be a lowercase token, or it
+	// returns ErrInvalidEncoding.
+	PutEncoded(ctx context.Context, h Hash, enc string, r io.Reader) error
+
+	// OpenEncoded returns h's copy in enc and its size in bytes, or ErrNotFound when the store
+	// keeps no such copy.
+	OpenEncoded(ctx context.Context, h Hash, enc string) (io.ReadCloser, int64, error)
+
 	// Sweep removes each blob that no referrer names and that was written more than grace ago,
-	// and returns how many it removed. The grace period spares a blob that a caller has put but
-	// not yet named in a record. If any referrer fails, Sweep removes nothing and returns that
-	// error, since it can't know what is in use.
+	// with its encoded copies, and returns how many blobs it removed. The grace period spares a
+	// blob that a caller has put but not yet named in a record. A copy whose blob is gone some
+	// other way goes once it is older than grace. If any referrer fails, Sweep removes nothing
+	// and returns that error, since it can't know what is in use.
 	Sweep(ctx context.Context, grace time.Duration, refs ...Referrer) (int, error)
+}
+
+// Filer is a Store whose blobs are files on this server's disk. Handler serves a Filer's blob
+// with http.ServeContent, so the kernel sends the file and a Range request gets its bytes.
+type Filer interface {
+	Store
+
+	// OpenFile opens h's blob file for reading, or returns ErrNotFound. Unlike Open, nothing
+	// checks the bytes against h as they're read.
+	OpenFile(ctx context.Context, h Hash) (*os.File, error)
+}
+
+// CheckEncoding returns ErrInvalidEncoding unless enc is a lowercase token of letters, digits
+// and '-' (such as "br" or "gzip"), at most 32 bytes long.
+func CheckEncoding(enc string) error {
+	if enc == "" || len(enc) > 32 || enc[0] == '-' || strings.Trim(enc, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
+		return fmt.Errorf("%w: %q", ErrInvalidEncoding, enc)
+	}
+	return nil
 }
 
 // Referrer lists the hashes one owner still names, by calling keep for each. Every owner of blobs

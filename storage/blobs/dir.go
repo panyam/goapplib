@@ -102,13 +102,131 @@ func (d *Dir) Open(ctx context.Context, h Hash) (io.ReadCloser, error) {
 	return Verify(f, h), nil
 }
 
-// Has implements Store.
+// Stat implements Store.
+func (d *Dir) Stat(ctx context.Context, h Hash) (int64, error) {
+	r, err := rel(h)
+	if err != nil {
+		return 0, err
+	}
+	return d.size(r, h)
+}
+
+// size reads the size of the file at r, under the root, and maps a missing file to ErrNotFound.
+func (d *Dir) size(r string, h Hash) (int64, error) {
+	root, err := os.OpenRoot(d.root)
+	if err != nil {
+		return 0, err
+	}
+	defer root.Close()
+	fi, err := root.Stat(r)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, fmt.Errorf("%w: %s", ErrNotFound, h)
+	}
+	if err != nil {
+		return 0, err
+	}
+	return fi.Size(), nil
+}
+
+// OpenFile implements Filer, through os.Root like Open.
+func (d *Dir) OpenFile(ctx context.Context, h Hash) (*os.File, error) {
+	r, err := rel(h)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(d.root)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	f, err := root.Open(r)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("%w: %s", ErrNotFound, h)
+	}
+	return f, err
+}
+
+// encodedRel is where h's copy in enc lives under the root: the blob's file name, a dot, and enc.
+func encodedRel(h Hash, enc string) (string, error) {
+	r, err := rel(h)
+	if err != nil {
+		return "", err
+	}
+	if err := CheckEncoding(enc); err != nil {
+		return "", err
+	}
+	return r + "." + enc, nil
+}
+
+// PutEncoded implements Store. The copy goes through a temp file and a rename, as Put does.
+func (d *Dir) PutEncoded(ctx context.Context, h Hash, enc string, r io.Reader) error {
+	er, err := encodedRel(h, enc)
+	if err != nil {
+		return err
+	}
+	if ok, err := d.Has(ctx, h); err != nil {
+		return err
+	} else if !ok {
+		return fmt.Errorf("%w: %s", ErrNotFound, h)
+	}
+	tmp, err := os.CreateTemp(d.root, ".put-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := io.Copy(tmp, r); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(d.root)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return root.Rename(filepath.Base(tmp.Name()), er)
+}
+
+// OpenEncoded implements Store.
+func (d *Dir) OpenEncoded(ctx context.Context, h Hash, enc string) (io.ReadCloser, int64, error) {
+	er, err := encodedRel(h, enc)
+	if err != nil {
+		return nil, 0, err
+	}
+	root, err := os.OpenRoot(d.root)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer root.Close()
+	f, err := root.Open(er)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, 0, fmt.Errorf("%w: %s in %s", ErrNotFound, h, enc)
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, 0, err
+	}
+	return f, fi.Size(), nil
+}
+
+// Has implements Store, through os.Root like Open.
 func (d *Dir) Has(ctx context.Context, h Hash) (bool, error) {
-	p, err := d.Path(h)
+	r, err := rel(h)
 	if err != nil {
 		return false, err
 	}
-	_, err = os.Stat(p)
+	root, err := os.OpenRoot(d.root)
+	if err != nil {
+		return false, err
+	}
+	defer root.Close()
+	_, err = root.Stat(r)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
@@ -116,7 +234,7 @@ func (d *Dir) Has(ctx context.Context, h Hash) (bool, error) {
 }
 
 // Sweep implements Store. It also removes temp files older than grace, which a Put that crashed
-// left behind.
+// left behind. A blob's encoded copies sit beside it as "<blob file>.<enc>".
 func (d *Dir) Sweep(ctx context.Context, grace time.Duration, refs ...Referrer) (int, error) {
 	keep := map[Hash]bool{}
 	for _, ref := range refs {
@@ -131,6 +249,7 @@ func (d *Dir) Sweep(ctx context.Context, grace time.Duration, refs ...Referrer) 
 	}
 	defer root.Close()
 	removed := 0
+	copies := NewCopySweep(cutoff)
 	err = fs.WalkDir(root.FS(), ".", func(p string, de fs.DirEntry, err error) error {
 		if err != nil || de.IsDir() {
 			return err
@@ -139,9 +258,21 @@ func (d *Dir) Sweep(ctx context.Context, grace time.Duration, refs ...Referrer) 
 			return err
 		}
 		temp := strings.HasPrefix(de.Name(), ".")
+		var h Hash
 		if !temp {
-			h := Hash("sha256:" + strings.ReplaceAll(p, "/", ""))
-			if _, err := hexOf(h); err != nil || keep[h] {
+			fi, err := de.Info()
+			if err != nil {
+				return err
+			}
+			if copies.Copy(p, "sha256/"+p, fi.ModTime()) {
+				return nil
+			}
+			h = Hash("sha256:" + strings.ReplaceAll(p, "/", ""))
+			if _, err := hexOf(h); err != nil {
+				return nil
+			}
+			copies.Present(h)
+			if keep[h] {
 				return nil
 			}
 		}
@@ -153,11 +284,20 @@ func (d *Dir) Sweep(ctx context.Context, grace time.Duration, refs ...Referrer) 
 			return fmt.Errorf("sweeping %s: %w", p, err)
 		}
 		if !temp {
+			copies.Removed(h)
 			removed++
 		}
 		return nil
 	})
-	return removed, err
+	if err != nil {
+		return removed, err
+	}
+	for _, p := range copies.Doomed() {
+		if err := root.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return removed, fmt.Errorf("sweeping %s: %w", p, err)
+		}
+	}
+	return removed, nil
 }
 
 var _ Linker = (*Dir)(nil)

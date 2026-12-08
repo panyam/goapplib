@@ -163,9 +163,62 @@ func (s *Store) Has(ctx context.Context, h blobs.Hash) (bool, error) {
 	return false, err
 }
 
+// Stat implements blobs.Store, with one HeadObject.
+func (s *Store) Stat(ctx context.Context, h blobs.Hash) (int64, error) {
+	k, err := s.key(h)
+	if err != nil {
+		return 0, err
+	}
+	head, err := s.c.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &s.bucket, Key: &k})
+	if err != nil {
+		return 0, s.err(k, err)
+	}
+	return aws.ToInt64(head.ContentLength), nil
+}
+
+// PutEncoded implements blobs.Store. The copy is the object <blob key>.<enc>. It spools r first,
+// as Put does, since S3 needs the length before the upload.
+func (s *Store) PutEncoded(ctx context.Context, h blobs.Hash, enc string, r io.Reader) error {
+	ek, err := blobs.EncodedKey(h, enc)
+	if err != nil {
+		return err
+	}
+	if ok, err := s.Has(ctx, h); err != nil {
+		return err
+	} else if !ok {
+		return fmt.Errorf("%w: %s", blobs.ErrNotFound, h)
+	}
+	f, _, n, err := blobs.Spool(r, s.tmp)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	k := s.prefix + ek
+	if _, err := s.c.PutObject(ctx, &s3.PutObjectInput{Bucket: &s.bucket, Key: &k, Body: f, ContentLength: aws.Int64(n)}); err != nil {
+		return s.err(k, err)
+	}
+	return nil
+}
+
+// OpenEncoded implements blobs.Store.
+func (s *Store) OpenEncoded(ctx context.Context, h blobs.Hash, enc string) (io.ReadCloser, int64, error) {
+	ek, err := blobs.EncodedKey(h, enc)
+	if err != nil {
+		return nil, 0, err
+	}
+	k := s.prefix + ek
+	out, err := s.c.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &k})
+	if err != nil {
+		return nil, 0, s.err(k, err)
+	}
+	return out.Body, aws.ToInt64(out.ContentLength), nil
+}
+
 // Sweep implements blobs.Store. It lists the prefix once, and reads the metadata only of blobs no
-// referrer names, to learn when each was last put. Objects under the prefix that aren't blobs are
-// left alone.
+// referrer names, to learn when each was last put. An encoded copy goes with its blob, or once it
+// is older than grace when its blob is missing. Objects under the prefix that are neither are left
+// alone.
 func (s *Store) Sweep(ctx context.Context, grace time.Duration, refs ...blobs.Referrer) (int, error) {
 	keep := map[blobs.Hash]bool{}
 	for _, ref := range refs {
@@ -175,6 +228,7 @@ func (s *Store) Sweep(ctx context.Context, grace time.Duration, refs ...blobs.Re
 	}
 	cutoff := s.now().Add(-grace)
 	removed := 0
+	copies := blobs.NewCopySweep(cutoff)
 	pages := s3.NewListObjectsV2Paginator(s.c, &s3.ListObjectsV2Input{Bucket: &s.bucket, Prefix: aws.String(s.prefix + "sha256/")})
 	for pages.HasMorePages() {
 		page, err := pages.NextPage(ctx)
@@ -183,8 +237,15 @@ func (s *Store) Sweep(ctx context.Context, grace time.Duration, refs ...blobs.Re
 		}
 		for _, obj := range page.Contents {
 			k := aws.ToString(obj.Key)
+			if copies.Copy(k, k[len(s.prefix):], aws.ToTime(obj.LastModified)) {
+				continue
+			}
 			h, ok := blobs.HashOfKey(k[len(s.prefix):])
-			if !ok || keep[h] {
+			if !ok {
+				continue
+			}
+			copies.Present(h)
+			if keep[h] {
 				continue
 			}
 			head, err := s.c.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &s.bucket, Key: &k})
@@ -200,7 +261,13 @@ func (s *Store) Sweep(ctx context.Context, grace time.Duration, refs ...blobs.Re
 			if _, err := s.c.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &s.bucket, Key: &k}); err != nil {
 				return removed, s.err(k, err)
 			}
+			copies.Removed(h)
 			removed++
+		}
+	}
+	for _, k := range copies.Doomed() {
+		if _, err := s.c.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &s.bucket, Key: &k}); err != nil && !errors.Is(s.err(k, err), blobs.ErrNotFound) {
+			return removed, s.err(k, err)
 		}
 	}
 	return removed, nil

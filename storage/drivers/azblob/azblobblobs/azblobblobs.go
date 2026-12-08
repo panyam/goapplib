@@ -165,6 +165,65 @@ func (s *Store) Has(ctx context.Context, h blobs.Hash) (bool, error) {
 	return false, err
 }
 
+// Stat implements blobs.Store, from the blob's properties.
+func (s *Store) Stat(ctx context.Context, h blobs.Hash) (int64, error) {
+	k, err := s.key(h)
+	if err != nil {
+		return 0, err
+	}
+	p, err := s.c.NewBlobClient(k).GetProperties(ctx, nil)
+	if err != nil {
+		return 0, s.err(k, err)
+	}
+	if p.ContentLength == nil {
+		return 0, nil
+	}
+	return *p.ContentLength, nil
+}
+
+// PutEncoded implements blobs.Store. The copy is the blob <blob key>.<enc>. It spools r first,
+// as Put does.
+func (s *Store) PutEncoded(ctx context.Context, h blobs.Hash, enc string, r io.Reader) error {
+	ek, err := blobs.EncodedKey(h, enc)
+	if err != nil {
+		return err
+	}
+	if ok, err := s.Has(ctx, h); err != nil {
+		return err
+	} else if !ok {
+		return fmt.Errorf("%w: %s", blobs.ErrNotFound, h)
+	}
+	f, _, _, err := blobs.Spool(r, s.tmp)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	k := s.prefix + ek
+	if _, err := s.c.NewBlockBlobClient(k).Upload(ctx, f, nil); err != nil {
+		return s.err(k, err)
+	}
+	return nil
+}
+
+// OpenEncoded implements blobs.Store.
+func (s *Store) OpenEncoded(ctx context.Context, h blobs.Hash, enc string) (io.ReadCloser, int64, error) {
+	ek, err := blobs.EncodedKey(h, enc)
+	if err != nil {
+		return nil, 0, err
+	}
+	k := s.prefix + ek
+	resp, err := s.c.NewBlobClient(k).DownloadStream(ctx, nil)
+	if err != nil {
+		return nil, 0, s.err(k, err)
+	}
+	var n int64
+	if resp.ContentLength != nil {
+		n = *resp.ContentLength
+	}
+	return resp.Body, n, nil
+}
+
 // Sweep implements blobs.Store. It lists the prefix once with each blob's metadata, so it learns
 // when each was last put without a request per blob. Blobs under the prefix that aren't blobs of
 // this store are left alone.
@@ -177,6 +236,7 @@ func (s *Store) Sweep(ctx context.Context, grace time.Duration, refs ...blobs.Re
 	}
 	cutoff := s.now().Add(-grace)
 	removed := 0
+	copies := blobs.NewCopySweep(cutoff)
 	pre := s.prefix + "sha256/"
 	p := s.c.NewListBlobsFlatPager(&container.ListBlobsFlatOptions{Prefix: &pre, Include: container.ListBlobsInclude{Metadata: true}})
 	for p.More() {
@@ -189,13 +249,20 @@ func (s *Store) Sweep(ctx context.Context, grace time.Duration, refs ...blobs.Re
 			if b.Name != nil {
 				k = *b.Name
 			}
-			h, ok := blobs.HashOfKey(k[len(s.prefix):])
-			if !ok || keep[h] {
-				continue
-			}
 			var modified time.Time
 			if b.Properties != nil && b.Properties.LastModified != nil {
 				modified = *b.Properties.LastModified
+			}
+			if copies.Copy(k, k[len(s.prefix):], modified) {
+				continue
+			}
+			h, ok := blobs.HashOfKey(k[len(s.prefix):])
+			if !ok {
+				continue
+			}
+			copies.Present(h)
+			if keep[h] {
+				continue
 			}
 			if writtenAt(b.Metadata, modified).After(cutoff) {
 				continue
@@ -206,7 +273,13 @@ func (s *Store) Sweep(ctx context.Context, grace time.Duration, refs ...blobs.Re
 				}
 				return removed, s.err(k, err)
 			}
+			copies.Removed(h)
 			removed++
+		}
+	}
+	for _, k := range copies.Doomed() {
+		if _, err := s.c.NewBlobClient(k).Delete(ctx, nil); err != nil && !errors.Is(s.err(k, err), blobs.ErrNotFound) {
+			return removed, s.err(k, err)
 		}
 	}
 	return removed, nil

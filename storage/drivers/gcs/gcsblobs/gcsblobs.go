@@ -162,6 +162,59 @@ func (s *Store) Has(ctx context.Context, h blobs.Hash) (bool, error) {
 	return false, err
 }
 
+// Stat implements blobs.Store, from the object's attributes.
+func (s *Store) Stat(ctx context.Context, h blobs.Hash) (int64, error) {
+	k, err := s.key(h)
+	if err != nil {
+		return 0, err
+	}
+	a, err := s.b.Object(k).Attrs(ctx)
+	if err != nil {
+		return 0, s.err(k, err)
+	}
+	return a.Size, nil
+}
+
+// PutEncoded implements blobs.Store. The copy is the object <blob key>.<enc>.
+func (s *Store) PutEncoded(ctx context.Context, h blobs.Hash, enc string, r io.Reader) error {
+	ek, err := blobs.EncodedKey(h, enc)
+	if err != nil {
+		return err
+	}
+	if ok, err := s.Has(ctx, h); err != nil {
+		return err
+	} else if !ok {
+		return fmt.Errorf("%w: %s", blobs.ErrNotFound, h)
+	}
+	k := s.prefix + ek
+	wctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	w := s.b.Object(k).NewWriter(wctx)
+	if _, err := io.Copy(w, r); err != nil {
+		cancel()
+		w.Close()
+		return s.err(k, err)
+	}
+	if err := w.Close(); err != nil {
+		return s.err(k, err)
+	}
+	return nil
+}
+
+// OpenEncoded implements blobs.Store.
+func (s *Store) OpenEncoded(ctx context.Context, h blobs.Hash, enc string) (io.ReadCloser, int64, error) {
+	ek, err := blobs.EncodedKey(h, enc)
+	if err != nil {
+		return nil, 0, err
+	}
+	k := s.prefix + ek
+	rc, err := s.b.Object(k).NewReader(ctx)
+	if err != nil {
+		return nil, 0, s.err(k, err)
+	}
+	return rc, rc.Attrs.Size, nil
+}
+
 // Sweep implements blobs.Store. One listing of the prefix carries each object's metadata, so it
 // makes no request per blob except the deletes. Objects under the prefix that aren't blobs are
 // left alone.
@@ -174,6 +227,7 @@ func (s *Store) Sweep(ctx context.Context, grace time.Duration, refs ...blobs.Re
 	}
 	cutoff := s.now().Add(-grace)
 	removed := 0
+	copies := blobs.NewCopySweep(cutoff)
 	it := s.b.Objects(ctx, &storage.Query{Prefix: s.prefix + "sha256/"})
 	for {
 		a, err := it.Next()
@@ -183,14 +237,27 @@ func (s *Store) Sweep(ctx context.Context, grace time.Duration, refs ...blobs.Re
 		if err != nil {
 			return removed, s.err(s.prefix, err)
 		}
+		if copies.Copy(a.Name, a.Name[len(s.prefix):], a.Updated) {
+			continue
+		}
 		h, ok := blobs.HashOfKey(a.Name[len(s.prefix):])
-		if !ok || keep[h] || writtenAt(a).After(cutoff) {
+		if !ok {
+			continue
+		}
+		copies.Present(h)
+		if keep[h] || writtenAt(a).After(cutoff) {
 			continue
 		}
 		if err := s.b.Object(a.Name).Delete(ctx); err != nil && !errors.Is(err, storage.ErrObjectNotExist) {
 			return removed, s.err(a.Name, err)
 		}
+		copies.Removed(h)
 		removed++
+	}
+	for _, k := range copies.Doomed() {
+		if err := s.b.Object(k).Delete(ctx); err != nil && !errors.Is(err, storage.ErrObjectNotExist) {
+			return removed, s.err(k, err)
+		}
 	}
 	return removed, nil
 }

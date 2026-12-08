@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 )
 
 // Key returns where a store keeps h, relative to its root: "sha256/ab/cdef...", split after the
@@ -31,6 +32,84 @@ func HashOfKey(key string) (Hash, bool) {
 		return "", false
 	}
 	return h, true
+}
+
+// EncodedKey returns where a store keeps h's copy in encoding enc, relative to its root: Key(h),
+// a dot, and enc. It returns ErrInvalidHash or ErrInvalidEncoding.
+func EncodedKey(h Hash, enc string) (string, error) {
+	k, err := Key(h)
+	if err != nil {
+		return "", err
+	}
+	if err := CheckEncoding(enc); err != nil {
+		return "", err
+	}
+	return k + "." + enc, nil
+}
+
+// HashOfEncodedKey is the inverse of EncodedKey. It reports false for any key that isn't an
+// encoded copy, blobs included.
+func HashOfEncodedKey(key string) (Hash, string, bool) {
+	base, enc, ok := strings.Cut(key, ".")
+	if !ok || CheckEncoding(enc) != nil {
+		return "", "", false
+	}
+	h, ok := HashOfKey(base)
+	return h, enc, ok
+}
+
+// CopySweep decides which encoded copies a Sweep removes. A store's Sweep lists its keys in some
+// order, so a copy may come before its blob. It calls Copy for each key, Present for each blob it
+// keeps, and Removed for each it deletes, and then deletes what Doomed returns: the copies of
+// blobs it removed, and the copies of blobs that are missing and that are older than the cutoff.
+type CopySweep struct {
+	cutoff  time.Time
+	copies  []sweptCopy
+	present map[Hash]bool
+}
+
+type sweptCopy struct {
+	name string
+	of   Hash
+	old  bool
+}
+
+// NewCopySweep returns a CopySweep for a Sweep whose grace period ends at cutoff.
+func NewCopySweep(cutoff time.Time) *CopySweep {
+	return &CopySweep{cutoff: cutoff, present: map[Hash]bool{}}
+}
+
+// Copy records name, whose key relative to the store's root is key, if key is an encoded copy,
+// and reports whether it was. modified is when the copy was written.
+func (c *CopySweep) Copy(name, key string, modified time.Time) bool {
+	h, _, ok := HashOfEncodedKey(key)
+	if ok {
+		c.copies = append(c.copies, sweptCopy{name, h, !modified.After(c.cutoff)})
+	}
+	return ok
+}
+
+// Present records that the store holds h.
+func (c *CopySweep) Present(h Hash) {
+	if _, seen := c.present[h]; !seen {
+		c.present[h] = true
+	}
+}
+
+// Removed records that the sweep deleted h.
+func (c *CopySweep) Removed(h Hash) { c.present[h] = false }
+
+// Doomed returns the names of the copies to delete.
+func (c *CopySweep) Doomed() []string {
+	var out []string
+	for _, cp := range c.copies {
+		here, seen := c.present[cp.of]
+		if here || (!seen && !cp.old) {
+			continue
+		}
+		out = append(out, cp.name)
+	}
+	return out
 }
 
 // Spool copies r into a new temp file in dir (os.TempDir when empty), hashing as it goes, and
