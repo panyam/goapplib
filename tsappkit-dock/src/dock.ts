@@ -238,8 +238,11 @@ export interface Dock {
   /**
    * Adds a Panels menu button to `host`. Its list has one item per registry panel and per open
    * resolved panel, each toggling its panel, with a ✓ on the open ones and where a panel is when
-   * it's not in the grid, and then Reset layout. Returns a function that removes it. The elements
-   * carry `dock-panels-*` classes and no styles beyond showing and hiding the list.
+   * it's not in the grid, and then Reset layout. Each row (`dock-panels-row`, a flex row) also has a
+   * ⧉ (`dock-panels-popout`) for a panel that can pop out, which reads Dock while it's out. Returns
+   * a function that removes it. The elements carry `dock-panels-*` classes and no styles beyond
+   * showing and hiding the list and the row's flex, except that the ⧉ gets a plain look (no border
+   * or background) from rules with no specificity, which any rule of the app's overrides.
    */
   panelsMenu(host: HTMLElement): () => void;
   /**
@@ -249,6 +252,31 @@ export interface Dock {
    * since its grid has no real size to save. A second call does nothing.
    */
   dispose(): void;
+}
+
+// The Panels menu's pop out button would otherwise be a browser-default button in a menu the app
+// styled. :where() gives these rules no specificity, so any rule of the app's wins.
+const DEFAULT_CSS = ":where(.dock-panels-popout) { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 0 .6em; }";
+const defaultSheets = new WeakMap<Document, CSSStyleSheet>();
+
+// Adds DEFAULT_CSS to `d` once. A constructed stylesheet needs no inline <style>, so a strict CSP
+// allows it. A browser without adoptedStyleSheets (Safari before 16.4, jsdom) gets a <style>.
+function addDefaultStyles(d: Document): void {
+  const view = d.defaultView as (Window & typeof globalThis) | null;
+  if (Array.isArray(d.adoptedStyleSheets) && view?.CSSStyleSheet) {
+    const have = defaultSheets.get(d);
+    if (have && d.adoptedStyleSheets.includes(have)) return;
+    const sheet = new view.CSSStyleSheet();
+    sheet.replaceSync(DEFAULT_CSS);
+    defaultSheets.set(d, sheet);
+    d.adoptedStyleSheets = [...d.adoptedStyleSheets, sheet];
+    return;
+  }
+  if (d.querySelector("style[data-tsappkit-dock]")) return;
+  const style = d.createElement("style");
+  style.dataset.tsappkitDock = "";
+  style.textContent = DEFAULT_CSS;
+  d.head.appendChild(style);
 }
 
 const TOWARD_EDGE: Record<DrawerEdge, PanelPosition["direction"]> = { left: "left", right: "right", top: "above", bottom: "below" };
@@ -961,6 +989,7 @@ export function createDock(opts: DockOptions): Dock {
   }
 
   const panelsMenu = (host: HTMLElement): (() => void) => {
+    addDefaultStyles(host.ownerDocument);
     const btn = doc.createElement("button");
     btn.type = "button";
     btn.className = "dock-panels-btn";

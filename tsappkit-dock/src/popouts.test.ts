@@ -90,6 +90,7 @@ afterEach(() => {
   container.remove();
   document.querySelectorAll(".dock-menu").forEach((m) => m.remove());
   window.open = realOpen;
+  document.querySelectorAll("style[data-tsappkit-dock]").forEach((st) => st.remove());
 });
 
 describe("popOut (#294)", () => {
@@ -221,6 +222,23 @@ describe("Pop out in the menus (#294)", () => {
     await settle();
     expect(dock.where("notes")).toEqual({ kind: "grid" });
     host.remove();
+  });
+});
+
+describe("the Panels menu's pop out button style", () => {
+  const rules = () => [...document.querySelectorAll("style")].map((st) => st.textContent ?? "").join("");
+
+  it("adds zero-specificity defaults once per document, so an app's own rules win", () => {
+    const dock = make();
+    const a = document.createElement("div");
+    const b = document.createElement("div");
+    document.body.append(a, b);
+    dock.panelsMenu(a);
+    dock.panelsMenu(b);
+    expect(rules().match(/:where\(\.dock-panels-popout\)/g)).toHaveLength(1);
+    expect(rules()).toContain("background: none");
+    a.remove();
+    b.remove();
   });
 });
 
