@@ -24,8 +24,8 @@ require (
 	github.com/morrisxyang/xreflect v0.0.0-20231001053442-6df0df9858ba // indirect
 	github.com/panyam/gocurrent v0.1.4 // indirect
 	github.com/panyam/goutils v0.1.17 // indirect
-	github.com/panyam/oneauth v0.3.29 // indirect
-	github.com/panyam/oneauth/oauth2 v0.3.29 // indirect
+	github.com/panyam/oneauth v0.3.30 // indirect
+	github.com/panyam/oneauth/oauth2 v0.3.30 // indirect
 	github.com/panyam/servicekit v0.2.9 // indirect
 	github.com/panyam/templar v0.1.5 // indirect
 	github.com/radovskyb/watcher v1.0.7 // indirect
