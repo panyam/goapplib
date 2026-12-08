@@ -187,7 +187,9 @@ export interface Dock {
    * Makes `el` accept a drawer tab dragged onto it, and moves the dragged panel into the drawer
    * with id `drawer`. An app calls it on the chip it shows for that drawer. Each drawer's own tab
    * strip already accepts one. While a tab is over `el` it carries the class `dock-drop-over`. A
-   * drop does nothing when the drawer no longer exists. Returns a function that undoes it.
+   * drop does nothing when the drawer no longer exists. A tab dragged by a finger (a long press,
+   * `LONG_PRESS_MS`) finds `el` by hit-testing, so `el` must be the topmost element under the
+   * finger. Returns a function that undoes it.
    */
   dropTarget(el: HTMLElement, drawer: string): () => void;
   /**
@@ -214,6 +216,21 @@ export interface Dock {
 }
 
 const TOWARD_EDGE: Record<DrawerEdge, PanelPosition["direction"]> = { left: "left", right: "right", top: "above", bottom: "below" };
+
+// The parts of a group, or of the dock's edge, that dockview highlights under a drag.
+type DropPosition = "top" | "bottom" | "left" | "right" | "center";
+const DROP_DIRECTION: Record<DropPosition, PanelPosition["direction"]> = { top: "above", bottom: "below", left: "left", right: "right", center: "within" };
+
+// dockview 4 to 6 name the hook for a drag it didn't start onUnhandledDragOverEvent, and 7 renames
+// it onUnhandledDragOver.
+type UnhandledDragOver = (fn: (e: { nativeEvent: Event; accept(): void }) => void) => { dispose(): void };
+
+// The dragged panel's id when `e` carries a drawer tab, read from its DataTransfer. During a
+// dragover the data itself is hidden, so `types` is all there is to check.
+const carriesPanel = (e: Event): boolean => {
+  const dt = (e as DragEvent).dataTransfer;
+  return !!dt && [...dt.types].includes(PANEL_DRAG_TYPE);
+};
 
 /**
  * Builds a dockview dock from a panel registry. It restores the saved layout when there is one,
@@ -273,6 +290,15 @@ export function createDock(opts: DockOptions): Dock {
     ...(opts.moveMenu === false ? {} : { createRightHeaderActionComponent: () => headerMenu() }),
   });
   const api = component.api;
+  const unhandled = api as unknown as { onUnhandledDragOver?: UnhandledDragOver; onUnhandledDragOverEvent?: UnhandledDragOver };
+  (unhandled.onUnhandledDragOver ?? unhandled.onUnhandledDragOverEvent)?.((e) => {
+    if (carriesPanel(e.nativeEvent)) e.accept();
+  });
+  api.onDidDrop((e) => {
+    const id = carriesPanel(e.nativeEvent) ? (e.nativeEvent as DragEvent).dataTransfer!.getData(PANEL_DRAG_TYPE) : "";
+    if (!id || !drawerWith(id)) return;
+    batch(() => dropInDock(id, e.position, e.group, e.index));
+  });
 
   // ---- where panels are ----
 
@@ -330,6 +356,8 @@ export function createDock(opts: DockOptions): Dock {
           for (const other of drawersOn(edge)) if (other !== made) other.setOpen(false, false);
         },
         menu: (anchor, panel) => moveMenu(anchor, panel),
+        tabOver: (x, y) => fingerOver(x, y),
+        tabDrop: (panel, x, y) => fingerDrop(panel, x, y),
       });
       acceptDrops(made.tabStrip, id);
       drawers.push(made);
@@ -344,6 +372,7 @@ export function createDock(opts: DockOptions): Dock {
     if (!d.ids.length && drawers.includes(d)) {
       drawers.splice(drawers.indexOf(d), 1);
       edgeSize.set(d.edge, d.size);
+      dropTargets.delete(d.tabStrip);
       d.dispose();
     }
     changed();
@@ -352,6 +381,33 @@ export function createDock(opts: DockOptions): Dock {
   const drawerStates = (): SavedDrawers => drawers.map((d) => ({ id: d.id, edge: d.edge, ...d.state() }));
 
   const info = (d: DrawerView): DrawerInfo => ({ id: d.id, edge: d.edge, title: d.title, panels: d.ids, active: d.active, open: d.open, size: d.size });
+
+  // Each element that takes a dropped drawer tab, with the id of the drawer it moves the panel into.
+  // A tab dragged by a finger finds its target here, since it makes no HTML5 drag events.
+  const dropTargets = new Map<HTMLElement, string>();
+  let fingerTarget: HTMLElement | undefined;
+
+  const targetAt = (x: number, y: number): HTMLElement | undefined => {
+    const hit = Number.isNaN(x) ? null : doc.elementFromPoint(x, y);
+    if (!hit) return undefined;
+    for (const [el, id] of dropTargets) if (el.contains(hit) && drawerById(id)) return el;
+    return undefined;
+  };
+
+  const fingerOver = (x: number, y: number): void => {
+    const el = targetAt(x, y);
+    if (el === fingerTarget) return;
+    fingerTarget?.classList.remove("dock-drop-over");
+    el?.classList.add("dock-drop-over");
+    fingerTarget = el;
+  };
+
+  const fingerDrop = (panel: string, x: number, y: number): void => {
+    fingerOver(Number.NaN, Number.NaN);
+    const el = targetAt(x, y);
+    const d = el && drawerById(dropTargets.get(el)!);
+    if (d) place(panel, { kind: "drawer", edge: d.edge, drawer: d.id });
+  };
 
   // Drops of a drawer tab onto `el` move the tab's panel into the drawer with id `target`.
   function acceptDrops(el: HTMLElement, target: string): () => void {
@@ -374,7 +430,9 @@ export function createDock(opts: DockOptions): Dock {
     el.addEventListener("dragover", over);
     el.addEventListener("dragleave", leaveEl);
     el.addEventListener("drop", drop);
+    dropTargets.set(el, target);
     return () => {
+      if (dropTargets.get(el) === target) dropTargets.delete(el);
       el.removeEventListener("dragover", over);
       el.removeEventListener("dragleave", leaveEl);
       el.removeEventListener("drop", drop);
@@ -478,6 +536,25 @@ export function createDock(opts: DockOptions): Dock {
         if (!(now?.kind === "grid" && target.kind === "float")) leave(id);
         enter(id, target);
       }
+    }
+    reveal(id);
+  };
+
+  // A drawer tab dropped on dockview: `group` is the group under it, absent for the dock's own edge,
+  // and `position` the part of it dockview highlighted. Only a grid group splits. A float or a
+  // popout takes the panel as a tab.
+  const dropInDock = (id: string, position: DropPosition, group?: DockviewGroupPanel, index?: number): void => {
+    leave(id);
+    if (!group && position === "center") {
+      addToGrid(id);
+    } else {
+      const direction = group && group.api.location.type !== "grid" ? "within" : DROP_DIRECTION[position];
+      api.addPanel({
+        id,
+        component: id,
+        title: defOf(id)!.title,
+        position: group ? { referenceGroup: group, direction, index } : { direction: direction as Exclude<PanelPosition["direction"], "within"> },
+      });
     }
     reveal(id);
   };

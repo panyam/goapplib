@@ -14,12 +14,13 @@
   #rail .chip[aria-pressed="true"] { border-color: #22c55e; background: #22c55e22; }
   #rail .chip.dock-drop-over { border-style: dashed; border-color: #38bdf8; background: #38bdf822; }
   .dock-drawer-tabs.dock-drop-over { background: #38bdf822; }
+  .dock-drawer-tab-ghost { padding: .3rem .6rem; border-radius: 6px; background: #38bdf8; color: #0f172a; font: 12px system-ui, sans-serif; }
   .rail-panel { padding: .6rem .9rem; font-size: 14px; }
 </style>
 </head>
 <body>
 <div class="bar">
-  <span class="hint">Each chip on the right rail is a drawer. Move a panel into a chip's drawer, or a new one, from its ⋯ menu, or drag a drawer tab onto a chip.</span>
+  <span class="hint">Each chip on the right rail is a drawer. Move a panel into a chip's drawer, or a new one, from its ⋯ menu, or drag a drawer tab onto a chip or the grid. On a phone, hold a tab to drag it.</span>
   <button id="reset" type="button">Reset layout</button>
 </div>
 <div id="app"><div id="dock"></div><div id="rail" aria-label="Right drawers"></div></div>

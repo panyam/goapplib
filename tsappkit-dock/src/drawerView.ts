@@ -16,6 +16,12 @@ export interface DrawerState {
 /** The `DataTransfer` type a drawer tab's drag carries, with the panel id as its data. */
 export const PANEL_DRAG_TYPE = "application/x-tsappkit-dock-panel";
 
+/**
+ * How long, in ms, a finger or pen holds a drawer tab still before it drags the tab. Mobile
+ * browsers don't start an HTML5 drag from a touch, so the drawer runs this drag itself.
+ */
+export const LONG_PRESS_MS = 400;
+
 /** Per-edge drawer settings for `createDock`. Every drawer on the edge uses them. */
 export interface DrawerConfig extends DrawerBounds {
   /**
@@ -96,6 +102,10 @@ export class DrawerView {
       changed: () => void;
       opening: () => void;
       menu: (anchor: HTMLElement, id: string) => void;
+      // A tab dragged by a finger is over (x, y), or has left every target when x is NaN.
+      tabOver: (x: number, y: number) => void;
+      // A tab dragged by a finger was let go at (x, y).
+      tabDrop: (panel: string, x: number, y: number) => void;
     },
   ) {
     const doc = host.ownerDocument;
@@ -220,6 +230,8 @@ export class DrawerView {
     });
     button.append(label, " ", more);
     button.addEventListener("click", () => this.activate(id));
+    button.style.touchAction = "none";
+    button.addEventListener("pointerdown", (e) => this.pressTab(e, id, title, button));
     this.tabStrip.appendChild(button);
     el.style.display = "none";
     this.body.appendChild(el);
@@ -348,6 +360,71 @@ export class DrawerView {
     const span = this.span();
     const css = span > 0 ? `${drawerPixels(this.px, span, this.config)}px` : this.px <= 1 ? `${this.px * 100}%` : `${this.px}px`;
     this.root.style[HORIZONTAL[this.edge] ? "width" : "height"] = css;
+  }
+
+  // A finger or pen held still on a tab for LONG_PRESS_MS drags it: a ghost follows the finger, and
+  // dock.ts lights the target under it and moves the panel there when it's let go. A finger that
+  // moves first scrolls, or resizes a bottom drawer from its strip, and drags nothing. A mouse
+  // gets the browser's HTML5 drag.
+  private pressTab(e: PointerEvent, id: string, title: string, button: HTMLButtonElement): void {
+    if (e.pointerType !== "touch" && e.pointerType !== "pen") return;
+    const doc = this.host.ownerDocument;
+    const start = { x: e.clientX, y: e.clientY };
+    let ghost: HTMLElement | undefined;
+    // A touch browser that does start an HTML5 drag would cancel this one, so the tab isn't
+    // draggable while a finger is on it.
+    button.draggable = false;
+    const place = (x: number, y: number): void => {
+      if (ghost) Object.assign(ghost.style, { left: `${x}px`, top: `${y}px` });
+    };
+    const begin = (): void => {
+      this.abortDrag?.();
+      button.classList.add("dock-drawer-tab-dragging");
+      ghost = doc.createElement("div");
+      ghost.className = "dock-drawer-tab-ghost";
+      ghost.textContent = title;
+      Object.assign(ghost.style, { position: "fixed", pointerEvents: "none", zIndex: `calc(${Z_DRAWER} + 1)`, transform: "translate(-50%, -150%)" });
+      doc.body.appendChild(ghost);
+      place(start.x, start.y);
+      this.hooks.tabOver(start.x, start.y);
+    };
+    const timer = setTimeout(begin, LONG_PRESS_MS);
+    const noMenu = (ev: Event): void => ev.preventDefault();
+    const move = (ev: PointerEvent): void => {
+      if (!ghost) {
+        if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) >= DRAG_SLOP) stop();
+        return;
+      }
+      ev.preventDefault();
+      place(ev.clientX, ev.clientY);
+      this.hooks.tabOver(ev.clientX, ev.clientY);
+    };
+    const end = (ev: PointerEvent): void => {
+      const dragged = !!ghost;
+      stop();
+      if (!dragged) return;
+      // The click that follows the release would otherwise pick the tab.
+      const swallow = (c: Event): void => c.stopImmediatePropagation();
+      button.addEventListener("click", swallow, { capture: true, once: true });
+      setTimeout(() => button.removeEventListener("click", swallow, { capture: true }), 0);
+      this.hooks.tabOver(Number.NaN, Number.NaN);
+      if (ev.type === "pointerup") this.hooks.tabDrop(id, ev.clientX, ev.clientY);
+    };
+    const stop = (): void => {
+      clearTimeout(timer);
+      doc.removeEventListener("pointermove", move);
+      doc.removeEventListener("pointerup", end);
+      doc.removeEventListener("pointercancel", end);
+      button.removeEventListener("contextmenu", noMenu);
+      button.draggable = true;
+      button.classList.remove("dock-drawer-tab-dragging");
+      ghost?.remove();
+      ghost = undefined;
+    };
+    doc.addEventListener("pointermove", move);
+    doc.addEventListener("pointerup", end);
+    doc.addEventListener("pointercancel", end);
+    button.addEventListener("contextmenu", noMenu);
   }
 
   // A drag on the inner edge. It resizes while the edge is above `min`. Below it the drawer slides
