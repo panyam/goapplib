@@ -131,3 +131,37 @@ func TestMemoryCacheServesHitsFromMemoryAndEvictsTheOldest(t *testing.T) {
 		t.Errorf("a blob over the cap was kept in memory: %d opens behind, want 5", remote.opens)
 	}
 }
+
+func TestMemoryKeepsTheStoreContract(t *testing.T) {
+	blobstest.RunStore(t, func(t *testing.T) blobstest.Fixture {
+		m := blobs.NewMemory()
+		return blobstest.Fixture{
+			Store:   m,
+			Later:   func(_ *testing.T, by time.Duration) { m.Later(by) },
+			Corrupt: func(_ *testing.T, h blobs.Hash, b []byte) { m.Corrupt(h, b) },
+		}
+	})
+}
+
+func TestMemoryCountsTheBytesOfBlobsAndCopiesUntilASweep(t *testing.T) {
+	ctx := context.Background()
+	m := blobs.NewMemory()
+	h, _ := m.Put(ctx, strings.NewReader("blob"))
+	m.Put(ctx, strings.NewReader("blob"))
+	if err := m.PutEncoded(ctx, h, "br", strings.NewReader("copy!")); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.PutEncoded(ctx, h, "br", strings.NewReader("cp")); err != nil {
+		t.Fatal(err)
+	}
+	if m.Count() != 1 || m.Held() != 6 {
+		t.Fatalf("after a blob put twice and a copy replaced: count %d, held %d, want 1 and 6", m.Count(), m.Held())
+	}
+	m.Later(time.Hour)
+	if n, err := m.Sweep(ctx, 10*time.Minute); err != nil || n != 1 {
+		t.Fatalf("sweep removed %d (%v), want 1", n, err)
+	}
+	if m.Count() != 0 || m.Held() != 0 {
+		t.Errorf("after the sweep: count %d, held %d, want 0 and 0", m.Count(), m.Held())
+	}
+}

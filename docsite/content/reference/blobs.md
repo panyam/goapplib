@@ -44,6 +44,8 @@ A mount record keeps one hash, the manifest's. `ManifestRefs` expands that hash 
 
 `blobs.Dir` keeps a blob at `<root>/sha256/ab/cdef...`. That is agni's layout, so agni can point `NewDir` at its existing `uploads/blobs` folder and keep every blob it has. Writes go through a temp file and a rename in the same folder, so a reader sees a whole blob or none, and several processes can share one `Dir`. Reads and removals go through `os.Root`, so a link planted in the folder can't lead a sweep outside it.
 
+`blobs.Memory` keeps every blob in memory until a `Sweep` removes it. Tests use it, and so do hosts with no disk and few blobs. agni's viewer uses it when it has no parts store. It never evicts, because a `Store` may not lose a blob, so a long-lived host with many blobs uses a `Dir`. `Later` moves its clock forward for a test of the sweep's grace period, and `Held` reports the bytes it keeps.
+
 ## Bucket stores
 
 Say agni runs on Kubernetes with no persistent volume. It keeps uploads in a bucket with `s3blobs.New(ctx, "s3://acme-agni/uploads", creds)` or `gcsblobs.New(ctx, "gs://acme-agni/uploads", creds)` (#205). The packages live in the S3 and GCS driver modules, `storage/drivers/s3/s3blobs` and `storage/drivers/gcs/gcsblobs`, so an app that uses a cloud for both mounts and blobs downloads its SDK once. The credentials come from an `aws` or `gcp` connection, through `connections.Service.Credentials`, as the mount drivers' do.
@@ -113,7 +115,7 @@ mux.Handle("/parts/", blobs.Handler(store, blobs.HandlerOptions{
 - The handler signs the first encoding the request accepts and the store has a copy in, or else the blob itself. The URL asks the store to answer with the type from `Type`, the encoding as `Content-Encoding`, and the same year-long cache header the handler sends.
 - A 302 carries `Cache-Control: private, no-store`. The answer depends on who asks, so a CDN in front of the handler must never hand one client's redirect to another.
 - A URL expires one to two windows after it's signed (`HandlerOptions.SignWindow`, one hour by default). Every URL signed in one window is the same, so a browser's cache answers a repeat request. A shorter window limits how long a leaked URL keeps working, and it also bounds how long someone keeps reading after losing access. Blobs never change, so expiry has nothing to do with staleness: an edit writes a new blob under a new hash.
-- `SignURL` returns `ErrUnsupported` from `Dir`, from GCS for now, and from any bucket store with nil credentials. The handler streams those. `Cached` and `MemoryCache` sign through the store behind them, so the redirect skips the local copy.
+- `SignURL` returns `ErrUnsupported` from `Dir`, `Memory`, from GCS for now, and from any bucket store with nil credentials. The handler streams those. `Cached` and `MemoryCache` sign through the store behind them, so the redirect skips the local copy.
 
 S3 presigns `GetObject`. A URL from temporary credentials, such as a role's, stops working when they expire, even before its own expiry.
 
