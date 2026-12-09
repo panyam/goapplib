@@ -1,0 +1,27 @@
+syntax = "proto3";
+
+package goapplib.v1;
+
+option go_package = "github.com/panyam/goapplib/gen/go/goapplib/v1";
+
+// BlobRef describes a blob a client can fetch by its hash, without saying where it is. A server,
+// a replica behind a router and a browser worker over IndexedDB each resolve the hash their own
+// way, so a cached answer that carries BlobRefs stays valid wherever it is read. On the web,
+// storage/blobs' Handler serves the bytes at a path ending in the hash, and tsappkit's fetchBlob
+// fetches and checks them.
+message BlobRef {
+  // The blob's name: "sha256:" and 64 lowercase hex digits of the SHA-256 of its bytes.
+  string hash = 1;
+
+  // The size in bytes of the blob itself, before any content encoding. Zero means unknown.
+  int64 size = 2;
+
+  // The media type of the bytes, such as "application/octet-stream". A hash names bytes, not
+  // their type, so the server says what they are.
+  string type = 3;
+
+  // The content encodings the server keeps a copy in, such as "br", in no particular order.
+  // A browser negotiates the encoding itself, so this is for a client that fetches some other
+  // way. Empty means none, or unknown.
+  repeated string encodings = 4;
+}

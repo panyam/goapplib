@@ -90,6 +90,8 @@ mux.Handle("/parts/", blobs.Handler(store, blobs.HandlerOptions{
 - A `Filer` (`Dir`, or `Cached` after it fills its local copy) serves the file through `http.ServeContent`, so the kernel sends it and `Range` works. Any other store streams the blob through a 32 KB buffer, with `Content-Length` from `Stat`. A test serves a 64 MB blob both ways and allocates under 1 MB, against 165 MB for a handler that reads the blob whole.
 - `Allow` runs before the store is touched, and an error answers 403. A nil `Allow` refuses everything, since a hash that leaks into a log is otherwise enough to read the blob. `AllowAll` serves anyone who has the hash. `MintToken(key, hash, subject, exp)` signs a token for one hash, and `AllowToken(key)` requires it as `?t=`. An app mints them on the call that lists the hashes.
 
+A client learns about a blob from a `BlobRef` (`protos/goapplib/v1/blobs.proto`, on the BSR as `buf.build/goal/goapplib`): its hash, size, type and the encodings the server keeps. It says nothing about where the blob is, so a cached list of BlobRefs stays valid for a server, a replica or a browser worker. In the browser, tsappkit's `fetchBlob(ref, {base, token})` fetches `${base}/${hash}`, sends the token as `?t=`, and checks the size and the SHA-256 of the bytes, which the browser has already decoded from any `br` copy.
+
 `MemoryCache` keeps the blobs it opened most recently in memory, up to a byte cap, in front of a store that holds them all. It may evict, since losing a cached copy costs only a fetch.
 
 ## Blobs and wasmhost's caches

@@ -97,6 +97,17 @@ tour.start();
 
 See [Guided tours](https://panyam.github.io/goapplib/guide/tour/).
 
+### Blobs
+
+`fetchBlob(ref, {base, token})` fetches a blob that goapplib's `storage/blobs` serves by hash, at `${base}/${ref.hash}`, with the token as `?t=`. It checks the bytes' size and SHA-256 against the ref and returns an `ArrayBuffer`, and throws `BlobFetchError` (`kind` "hash", "size" or "status") when they don't match. `ref` is any object with `hash` and an optional `size`, so a `BlobRef` generated from goapplib's `blobs.proto` fits as is. `opts.fetch` replaces `fetch`, for a worker.
+
+```ts
+import { fetchBlob } from "@panyam/tsappkit";
+
+// part is a BlobRef, and token came from the same RPC (storage/blobs MintToken).
+const bytes = await fetchBlob(part, { base: "/parts", token });
+```
+
 ### UI pieces
 
 `Modal`, `ToastManager`, `ThemeManager` (light, dark or the system's), `SplashScreen`, `MobileBottomDrawer`, `TemplateLoader`, and `KeyboardShortcutManager` for a page's keys and a `?` list of them (`listenTo(doc)` adds a popout window's document), with `shouldIgnoreShortcut` and the other `DOMUtils` helpers.

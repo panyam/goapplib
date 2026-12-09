@@ -33,6 +33,10 @@ export { Port } from './Port';
 // Which server build answered (goapplib.StampBuild), and whether a page has seen two
 export { BuildWatch, BUILD_HEADER } from './BuildWatch';
 
+// Blobs served by storage/blobs' Handler (#298)
+export { BlobFetchError, fetchBlob } from './blobs';
+export type { BlobRefLike, FetchBlobOptions } from './blobs';
+
 // Guided tours (steps that advance on app events, over a dimmed page with holes)
 export { Tour } from './tour/Tour';
 export type {
