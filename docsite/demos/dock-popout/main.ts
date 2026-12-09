@@ -6,6 +6,7 @@ import "dockview/dist/styles/dockview.css";
 import "../_dock/style.css";
 import { createDock, type Dock, type DockStorage, type PanelDef } from "../../../tsappkit-dock/src";
 import { solidPopoutEvents } from "../../../tsappkit-solid/src";
+import { KeyboardShortcutManager } from "../../../tsappkit/src";
 import { failed, ready } from "../_lib/frame";
 import { counts, host, hostFor, rebuildCanvas, release, results, setSolidCount, sleep, solidCount } from "../_dock/fixtures";
 
@@ -38,6 +39,18 @@ const memory = new Map<string, string>();
 const storage: DockStorage = { getItem: (k) => memory.get(k) ?? null, setItem: (k, v) => void memory.set(k, v), removeItem: (k) => void memory.delete(k) };
 let theme: "light" | "dark" = "dark";
 const solid = solidPopoutEvents();
+// One shortcut, heard in every popout window through listenTo (#301).
+let nKeys = 0;
+const keys = new KeyboardShortcutManager({ shortcuts: [{ key: "n", description: "Count a key", handler: () => void nKeys++ }] });
+const stops = new Map<Document, () => void>();
+const onDocument = (doc: Document, isOpen: boolean): void => {
+  solid(doc, isOpen);
+  if (isOpen) stops.set(doc, keys.listenTo(doc));
+  else {
+    stops.get(doc)?.();
+    stops.delete(doc);
+  }
+};
 const make = (): Dock =>
   createDock({
     container,
@@ -49,7 +62,7 @@ const make = (): Dock =>
     key: "dock-popout",
     theme: () => theme,
     popoutUrl,
-    onDocument: solid,
+    onDocument,
     // A canvas can't draw once the window it was in has closed, so it gets a new <canvas>.
     moved: (id, _el, _to, _from, { documentChanged }) => {
       if (documentChanged && id === "canvas") rebuildCanvas(id);
@@ -123,6 +136,16 @@ async function run(): Promise<void> {
   notesDoc.querySelector<HTMLButtonElement>(".dock-move-btn")!.click();
   answer("menu-there", "The ⋯ menu of a popped-out panel opens in its window, with Dock first", pick(notesDoc, "Dock") === notesDoc.querySelector(".dock-menu-item") && !document.querySelector(".dock-menu"));
   notesDoc.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+
+  // ---- shortcuts in a window ----
+  const keyIn = (doc: Document, key: string) => doc.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  const k0 = nKeys;
+  keyIn(notesDoc, "n");
+  answer("keys-there", "A shortcut fires in a popout window, through KeyboardShortcutManager.listenTo", nKeys === k0 + 1);
+  keyIn(notesDoc, "?");
+  const helpRow = notesDoc.querySelector<HTMLButtonElement>("#keyboard-help-overlay button.tsappkit-keys-row");
+  helpRow?.click();
+  answer("keys-help-there", "? opens the shortcut list in that window, and its row runs the shortcut", !!helpRow && nKeys === k0 + 2 && !document.getElementById("keyboard-help-overlay"));
 
   // ---- back ----
   const canvasDoc = windowOf("canvas")!.document;

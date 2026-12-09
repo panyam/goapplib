@@ -8,7 +8,7 @@ The guides are at https://panyam.github.io/goapplib/. This page lists what's in 
 npm install @panyam/tsappkit
 ```
 
-goapplib and the packages share one version, so goapplib `v0.8.10` goes with `@panyam/tsappkit@0.8.10`.
+goapplib and the packages share one version, so goapplib `v0.8.11` goes with `@panyam/tsappkit@0.8.11`.
 
 ## `@panyam/tsappkit`
 
@@ -110,7 +110,7 @@ const bytes = await fetchBlob(part, { base: "/parts", token });
 
 ### UI pieces
 
-`Modal`, `ToastManager`, `ThemeManager` (light, dark or the system's), `SplashScreen`, `MobileBottomDrawer`, `TemplateLoader`, and `KeyboardShortcutManager` for a page's keys and a `?` list of them, with `shouldIgnoreShortcut` and the other `DOMUtils` helpers.
+`Modal`, `ToastManager`, `ThemeManager` (light, dark or the system's), `SplashScreen`, `MobileBottomDrawer`, `TemplateLoader`, and `KeyboardShortcutManager` for a page's keys and a `?` list of them (`listenTo(doc)` adds a popout window's document), with `shouldIgnoreShortcut` and the other `DOMUtils` helpers.
 
 `MobileBottomDrawer` is deprecated. A bottom drawer from `@panyam/tsappkit-dock` covers it, with swipe to close, tabs, and a size as a share of the screen. The [dock guide's phone section](https://panyam.github.io/goapplib/guide/dock/#phone-pages) shows the setup. It stays here until lilbattle moves off it.
 

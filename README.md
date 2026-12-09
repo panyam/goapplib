@@ -31,7 +31,7 @@ They all share one version, in `VERSION`, and so do the storage backends. The [O
 ## Install
 
 ```sh
-go get github.com/panyam/goapplib@v0.8.10
+go get github.com/panyam/goapplib@v0.8.11
 ```
 
 ```sh

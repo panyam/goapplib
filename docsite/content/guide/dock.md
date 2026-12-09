@@ -50,7 +50,7 @@ dock.show("log");             // brings it to the front, opening its drawer if i
 dock.toggleDrawer("bottom");
 ```
 
-Drawers lie over the dock with a scrim behind them. A drawer slides in from its edge as it opens and back out as it closes, and its scrim fades. `drawers: { right: { animate: false } }` turns that off for an edge, and a reader who asks for reduced motion never sees it. A closing drawer stays in the page until it has slid out, so check its root's `data-open` to see whether it's open. Give the drawer host `overflow: hidden` when something sits beside it, such as a rail of buttons, or a sliding drawer passes over it. A drawer that holds several panels shows them as tabs. Escape or a click on the scrim closes it, and a drag on its inner edge resizes it, clamped to `min` and to `maxFrac` of the dock on that axis. Drag the edge below `min` and the drawer slides toward its edge under the pointer. Let go past half of `min` and it closes, keeping the size it had before the drag. A finger flicked toward the edge closes it from anywhere, and a mouse never flicks, so a quick resize on a desktop doesn't close anything. A bottom drawer also drags from its tab strip. `drawers: { bottom: { size: 220, min: 120 } }` sets one edge's numbers, and a `size` up to 1 is a share of the dock, so `0.65` is 65 percent of its height.
+Drawers lie over the dock with a scrim behind them. A drawer slides in from its edge as it opens and back out as it closes, and its scrim fades. `drawers: { right: { animate: false } }` turns that off for an edge, and a reader who asks for reduced motion never sees it. A closing drawer stays in the page until it has slid out, so check its root's `data-open` to see whether it's open. Give the drawer host `overflow: hidden` when something sits beside it, such as a rail of buttons, or a sliding drawer passes over it. A drawer that holds several panels shows them as tabs. A focused tab opens its ⋯ menu on Shift+F10 or the context-menu key, with focus on the first item, and Escape closes the menu and gives focus back to the tab. Escape with no menu open, or a click on the scrim, closes the drawer, and a drag on its inner edge resizes it, clamped to `min` and to `maxFrac` of the dock on that axis. Drag the edge below `min` and the drawer slides toward its edge under the pointer. Let go past half of `min` and it closes, keeping the size it had before the drag. A finger flicked toward the edge closes it from anywhere, and a mouse never flicks, so a quick resize on a desktop doesn't close anything. A bottom drawer also drags from its tab strip. `drawers: { bottom: { size: 220, min: 120 } }` sets one edge's numbers, and a `size` up to 1 is a share of the dock, so `0.65` is 65 percent of its height.
 
 A reload brings each drawer back with its panels, its tab and its size, but closed. A reader opens a drawer to visit it, and a drawer left open would put its scrim over the page on every later visit. `drawers: { right: { restoreOpen: true } }` reopens a drawer that was open when the page was saved.
 
@@ -127,7 +127,7 @@ A reader with two monitors pops a panel out into its own browser window: **Pop o
 The panel's element moves into the window's document, so its state comes along: a Solid signal, typed text, a scroll position. The code still runs in the page, and anything it attached to the page's `document` doesn't hear events in the window. Four options handle that:
 
 - `popoutUrl` is the page the window opens at, `/popout.html` by default. dockview needs a same-origin page that loads, and an empty one is enough. A goapplib server mounts `goapplib.PopoutPage()` there: `mux.Handle(goapplib.PopoutPagePath, goapplib.PopoutPage())`.
-- `onDocument(doc, opened)` runs when a window's document opens and when it goes. Add key listeners there, and any `<style>` the app added after dockview copied the page's. For Solid panels, pass `solidPopoutEvents()` from `@panyam/tsappkit-solid`, which makes Solid's `onClick` and the rest work in the window.
+- `onDocument(doc, opened)` runs when a window's document opens and when it goes. Add key listeners there (tsappkit's `KeyboardShortcutManager` takes the document with `listenTo`, as [its section](../components/#keyboard-shortcuts) shows), and any `<style>` the app added after dockview copied the page's. For Solid panels, pass `solidPopoutEvents()` from `@panyam/tsappkit-solid`, which makes Solid's `onClick` and the rest work in the window.
 - `restorePopouts` says what a reload does with saved windows. `dock`, the default, brings each panel back into the grid group it left and opens no window. `reopen` lets dockview open them again, which a popup blocker may refuse, since no click asked for them.
 - `popouts: false` turns popouts off for the dock, and `PanelDef.popout: false` for one panel.
 
@@ -137,12 +137,14 @@ The dock applies its theme to every open window, and its ⋯ menu opens in the w
 import { solidPopoutEvents } from "@panyam/tsappkit-solid";
 
 const solidEvents = solidPopoutEvents();
+const stops = new Map<Document, () => void>();
 const dock = createDock({
   // ...
   popoutUrl: "/popout.html",
   onDocument: (doc, opened) => {
     solidEvents(doc, opened);
-    if (opened) doc.addEventListener("keydown", shortcuts);
+    if (opened) stops.set(doc, keys.listenTo(doc));
+    else { stops.get(doc)?.(); stops.delete(doc); }
   },
 });
 ```
