@@ -67,6 +67,7 @@ Say agni keeps its blobs in S3, and its engine opens real files. A view needs bl
 - `Open` and `Link` serve the local copy. On a miss they fetch the blob from the remote and keep it. The remote's reader checks the hash, so a corrupt remote blob fails with `ErrCorrupt` and is never kept.
 - `Has` asks the local copy first, then the remote.
 - `Sweep` calls the referrers once. It sweeps the remote with what they named, then the local `Dir` with the same names and grace. A local copy can outlive its remote blob by one sweep, when it was fetched after the remote wrote it. `WithMaxAge(d)` also drops any local copy fetched or put more than `d` ago, since the remote still holds it.
+- `Trim(ctx, maxBytes)` bounds the local `Dir` by size. It removes copies, least recently read first, until the folder holds at most `maxBytes`, and a read marks a copy's time. A copy a folder view links is kept, since removing it frees nothing, and a trimmed copy refills from the remote on its next read (#319).
 - A pod that restarts with an empty disk refills the local folder on demand.
 
 ```go
