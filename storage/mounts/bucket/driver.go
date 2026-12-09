@@ -412,6 +412,26 @@ func hasDir(p, dir string) bool {
 	return len(p) > len(dir) && p[len(dir)] == '/' && p[:len(dir)] == dir
 }
 
+// Check reports whether source can be read with creds, listing one level under it rather than every
+// object as Resolve does. It returns nil for a source Resolve would take: one with objects under it,
+// a whole bucket, or an empty root of a Rooted bucket. A missing bucket, a missing root, or a prefix
+// with nothing under it returns mounts.ErrNotFound, and a refusal mounts.ErrPermissionDenied, as
+// Resolve would. A ref isn't checked, since a bucket has none.
+func (d *Driver) Check(ctx context.Context, source string, creds mounts.Credentials) error {
+	src, b, err := d.open(ctx, source, creds)
+	if err != nil {
+		return err
+	}
+	files, folders, err := b.ListDir(ctx, src.keyPrefix())
+	if err != nil {
+		return err
+	}
+	if len(files) == 0 && len(folders) == 0 && !emptyOK(b, src) {
+		return fmt.Errorf("%w: no objects under %s", mounts.ErrNotFound, source)
+	}
+	return nil
+}
+
 // emptyOK reports whether src may hold no objects: the whole bucket, or a root of a Rooted bucket,
 // whose listing already failed if it didn't exist.
 func emptyOK(b Bucket, src Source) bool {

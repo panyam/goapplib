@@ -135,7 +135,7 @@ func TestPublicAccessAndTheAccountRoot(t *testing.T) {
 	}
 }
 
-// An empty container resolves as an empty source, since a container exists on its own,
+// An empty container resolves and checks as an empty source, since a container exists on its own,
 // and mounts as a snapshot. A missing container, or a prefix with nothing under it, is not found
 // (goapplib#317).
 func TestAnEmptyContainerMountsAndAMissingOneDoesNot(t *testing.T) {
@@ -150,10 +150,16 @@ func TestAnEmptyContainerMountsAndAMissingOneDoesNot(t *testing.T) {
 		if _, err := d.Resolve(ctx, ok, "", key); err != nil {
 			t.Errorf("Resolve(%s) = %v; want it resolved", ok, err)
 		}
+		if err := d.Check(ctx, ok, key); err != nil {
+			t.Errorf("Check(%s) = %v; want nil", ok, err)
+		}
 	}
 	for _, missing := range []string{src("nosuchcontainer"), src(empty + "/boards"), src(full + "/nope")} {
 		if _, err := d.Resolve(ctx, missing, "", key); !errors.Is(err, mounts.ErrNotFound) {
 			t.Errorf("Resolve(%s) = %v; want ErrNotFound", missing, err)
+		}
+		if err := d.Check(ctx, missing, key); !errors.Is(err, mounts.ErrNotFound) {
+			t.Errorf("Check(%s) = %v; want ErrNotFound", missing, err)
 		}
 	}
 

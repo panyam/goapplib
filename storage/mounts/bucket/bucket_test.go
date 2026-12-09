@@ -155,6 +155,24 @@ func TestBearerOnlyConnectorRefusesAWS(t *testing.T) {
 	}
 }
 
+// Check lists one level under a source and takes what Resolve takes: a prefix with objects under
+// it, or the whole bucket. A missing bucket, or a prefix with nothing under it, is not found
+// (goapplib#317).
+func TestCheckTakesWhatResolveTakes(t *testing.T) {
+	ctx := context.Background()
+	d, _, _ := newDriver(t, true, mountstest.DriverFiles)
+	for _, ok := range []string{"s3://designs", "s3://designs/boards", "s3://designs/boards/jetson"} {
+		if err := d.Check(ctx, ok, nil); err != nil {
+			t.Errorf("Check(%s) = %v; want nil", ok, err)
+		}
+	}
+	for _, missing := range []string{"s3://nope", "s3://designs/boards/nope"} {
+		if err := d.Check(ctx, missing, nil); !errors.Is(err, mounts.ErrNotFound) {
+			t.Errorf("Check(%s) = %v; want ErrNotFound", missing, err)
+		}
+	}
+}
+
 // rooted is a fake bucket whose first key segment is a root that exists on its own, as an Azure
 // container does, and whose listing of a root it doesn't hold fails.
 type rooted struct {
@@ -178,7 +196,7 @@ func (r rooted) ListDir(ctx context.Context, dir string) ([]bucket.Object, []str
 	return r.Bucket.ListDir(ctx, dir)
 }
 
-// A Rooted bucket's empty root resolves as an empty source. A root it doesn't hold, and
+// A Rooted bucket's empty root resolves and checks as an empty source. A root it doesn't hold, and
 // an empty prefix under a root, are still not found (goapplib#317).
 func TestAnEmptyRootResolvesAndAnEmptyPrefixUnderItDoesNot(t *testing.T) {
 	ctx := context.Background()
@@ -195,10 +213,16 @@ func TestAnEmptyRootResolvesAndAnEmptyPrefixUnderItDoesNot(t *testing.T) {
 		if _, err := d.Resolve(ctx, ok, "", nil); err != nil {
 			t.Errorf("Resolve(%s) = %v; want it resolved", ok, err)
 		}
+		if err := d.Check(ctx, ok, nil); err != nil {
+			t.Errorf("Check(%s) = %v; want nil", ok, err)
+		}
 	}
 	for _, missing := range []string{"s3://acct/gone", "s3://acct/empty/boards", "s3://acct/full/nope"} {
 		if _, err := d.Resolve(ctx, missing, "", nil); !errors.Is(err, mounts.ErrNotFound) {
 			t.Errorf("Resolve(%s) = %v; want ErrNotFound", missing, err)
+		}
+		if err := d.Check(ctx, missing, nil); !errors.Is(err, mounts.ErrNotFound) {
+			t.Errorf("Check(%s) = %v; want ErrNotFound", missing, err)
 		}
 	}
 }
