@@ -3,7 +3,7 @@
 {{ define "GamesListBody" }}
 <main>
   <h1>Games</h1>
-  <ul>{{ range .Games }}<li><a href="/games/{{ .ID }}">{{ .Name }}</a></li>{{ end }}</ul>
+  <ul>{{ range .Games }}<li><a href="{{ path (print "/games/" .ID) }}">{{ .Name }}</a></li>{{ end }}</ul>
   <p>Page {{ .CurrentPage }}, {{ .TotalCount }} games.{{ if .HasNextPage }} <a href="?page={{ .NextPage }}&q={{ .Query }}">Next</a>{{ end }}</p>
 </main>
 {{ end }}

@@ -74,9 +74,9 @@ func (p *ProjectsPage) loadProjects(r *http.Request, w http.ResponseWriter, app 
 	page := all[min(p.Offset(), end):end]
 	p.SetTotal(len(all), end < len(all))
 
-	p.Listing = goal.NewEntityListingData[Project]("Projects", "/projects/%s").
-		WithDelete("/projects/%s").
-		WithHtmx("/projects/")
+	p.Listing = goal.NewEntityListingData[Project]("Projects", app.Path("/projects/%s")).
+		WithDelete(app.Path("/projects/%s")).
+		WithHtmx(app.Path("/projects/"))
 	p.Listing.Items = page
 	p.Listing.EmptyTitle = "No projects match"
 	return nil, false
@@ -98,7 +98,7 @@ func deleteProject(app *goal.App[*Site]) http.HandlerFunc {
 			return
 		}
 		if !goal.IsHtmxRequest(r) {
-			http.Redirect(w, r, "/projects/", http.StatusSeeOther)
+			http.Redirect(w, r, app.Path("/projects/"), http.StatusSeeOther)
 			return
 		}
 		goal.NewHtmxResponse(w).Trigger("entityUpdated")

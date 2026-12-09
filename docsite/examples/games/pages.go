@@ -33,7 +33,7 @@ type NavItem struct {
 
 func (c *Chrome) fill(app *goal.App[*Site], active string) {
 	c.Header.AppName = app.Context.Name
-	c.NavigationItems = []NavItem{{Href: "/games/", Label: "Games", Active: active == "games"}}
+	c.NavigationItems = []NavItem{{Href: app.Path("/games/"), Label: "Games", Active: active == "games"}}
 }
 
 // GamesListPage lists games, a page at a time, filtered by ?q=. Its steps run in order through
@@ -97,7 +97,7 @@ func (p *NewGamePage) Load(r *http.Request, w http.ResponseWriter, app *goal.App
 	if !p.IsLoggedIn {
 		// r.URL.Path is "/new" here, since the group stripped "/games". RequestURI is the path
 		// the browser asked for.
-		http.Redirect(w, r, "/login?next="+url.QueryEscape(r.RequestURI), http.StatusFound)
+		http.Redirect(w, r, app.Path("/login")+"?next="+url.QueryEscape(r.RequestURI), http.StatusFound)
 		return nil, true
 	}
 	p.Title = "New game"
@@ -113,7 +113,7 @@ func deleteGame(app *goal.App[*Site]) http.HandlerFunc {
 			http.NotFound(w, r)
 			return
 		}
-		http.Redirect(w, r, "/games/", http.StatusSeeOther)
+		http.Redirect(w, r, app.Path("/games/"), http.StatusSeeOther)
 	}
 }
 

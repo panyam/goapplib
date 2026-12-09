@@ -1,6 +1,11 @@
 {{# namespace "Goal" "BasePage.html" #}}
 
-{{ define "GameBody" }}<main><h1>{{ .Game.Name }}</h1></main>{{ end }}
+{{ define "GameBody" }}
+<main>
+  <h1>{{ .Game.Name }}</h1>
+  <button hx-delete="{{ path (print "/games/" .Game.ID) }}" hx-target="body" hx-push-url="{{ path "/games/" }}">Delete</button>
+</main>
+{{ end }}
 
 {{# extend "Goal:BasePage" "GameLayout" "Goal:BodySection" "GameBody" #}}
 

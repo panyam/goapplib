@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"io/fs"
 	"log"
 	"net/http"
+	"path"
 	"reflect"
 	"strings"
 
@@ -19,6 +21,28 @@ type App[AppContext any] struct {
 	Context            AppContext
 	Templates          *tmplr.TemplateGroup
 	RenderTemplateFunc func(w http.ResponseWriter, templateFileName string, templateBlockName string, view any) error
+
+	// PathPrefix is where the app is mounted when it doesn't own the whole origin, such as
+	// "/tools/notes". Empty means the root. Path adds it to the app's own URLs, and templates add it
+	// with the path function. The app still strips it from requests itself, with http.StripPrefix.
+	PathPrefix string
+}
+
+// Path returns the URL of p, a root-relative path inside the app, under PathPrefix. With no prefix it
+// returns p unchanged. Use it wherever Go code writes one of the app's URLs into a page or a header:
+// a redirect's Location, a navigation item's Href. A p that isn't root-relative comes back unchanged,
+// including "//host" and "/\host", which browsers read as another host. Path adds a prefix; it
+// doesn't make a URL from the request safe to redirect to.
+func (app *App[AppContext]) Path(p string) string {
+	return joinPrefix(app.PathPrefix, p)
+}
+
+func joinPrefix(prefix, p string) string {
+	prefix = strings.TrimRight(prefix, "/")
+	if prefix == "" || !strings.HasPrefix(p, "/") || len(p) > 1 && (p[1] == '/' || p[1] == '\\') {
+		return p
+	}
+	return prefix + p
 }
 
 // NewApp creates a new App with the given application context and templates.
@@ -51,7 +75,7 @@ func (app *App[AppContext]) RenderTemplate(
 	}
 
 	var buf bytes.Buffer
-	err = app.Templates.RenderHtmlTemplate(&buf, tmpl[0], templateBlockName, view, nil)
+	err = app.Templates.RenderHtmlTemplate(&buf, tmpl[0], templateBlockName, view, template.FuncMap{"path": app.Path})
 	if err != nil {
 		log.Printf("Template render error: %s[%s] - %v", templateFileName, templateBlockName, err)
 		return fmt.Errorf("template render error: %s[%s] - %w", templateFileName, templateBlockName, err)
@@ -72,11 +96,23 @@ func (app *App[AppContext]) NewMux() *MuxBuilder[AppContext] {
 // SetupTemplates creates a TemplateGroup with the given paths.
 // Paths are checked in order, so put your app's templates first for overrides.
 func SetupTemplates(paths ...string) *tmplr.TemplateGroup {
+	folders := make([]fs.FS, len(paths))
+	for i, path := range paths {
+		folders[i] = tmplr.NewLocalFS(path)
+	}
+	return SetupTemplatesFS(folders...)
+}
+
+// SetupTemplatesFS is SetupTemplates over filesystems rather than local directories, for an app
+// with no disk to read, such as one built to wasm. Each filesystem's root is a template folder, so
+// pass fs.Sub(embedded, "templates") for a subdirectory. goapplib's own templates are
+// templates.FS. Folders are checked in order, as in SetupTemplates.
+func SetupTemplatesFS(folders ...fs.FS) *tmplr.TemplateGroup {
 	templates := tmplr.NewTemplateGroup()
 
 	loader := &tmplr.LoaderList{}
-	for _, path := range paths {
-		loader.AddLoader(tmplr.NewFileSystemLoader(tmplr.LocalFolder(path)))
+	for _, folder := range folders {
+		loader.AddLoader(tmplr.NewFileSystemLoader(tmplr.FSFolder{FS: cleanFS{folder}, Path: "."}))
 	}
 	templates.Loader = loader
 
@@ -86,9 +122,18 @@ func SetupTemplates(paths ...string) *tmplr.TemplateGroup {
 	return templates
 }
 
+// cleanFS cleans each name before opening it. templar joins an include such as "./BasePage.html"
+// onto its folder as written, and an embed.FS refuses a name with "./" in it.
+type cleanFS struct{ fs.FS }
+
+func (c cleanFS) Open(name string) (fs.File, error) { return c.FS.Open(path.Clean(name)) }
+
 // DefaultFuncMap returns the default template functions.
 func DefaultFuncMap() template.FuncMap {
 	return template.FuncMap{
+		// path is replaced at render time by App.Path, which adds the app's PathPrefix. This one
+		// returns its argument, so a group that renders outside an App still parses and renders.
+		"path": func(p string) string { return p },
 		"safeHTML": func(s any) template.HTML {
 			if s == nil {
 				return ""

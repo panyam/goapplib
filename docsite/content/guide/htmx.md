@@ -5,6 +5,10 @@ description: "Serving a page or just a fragment of it from the same route, the H
 
 [htmx](https://htmx.org) lets a server-rendered page swap parts of itself from the server's responses, without writing client code. goapplib's `BasePage` loads htmx (from a CDN, in its `HTMXSection` block), and gives a page what it needs to answer htmx. That's pretty much three things: knowing an htmx request when it sees one, rendering only the part htmx wants, and setting the response headers htmx reads. The examples are from `docsite/examples/listing`, whose tests send each request with and without htmx's headers.
 
+The listing runs below, in your browser, with its Go handlers built to wasm in a Web Worker. Type in the search box and htmx swaps in only the results. Delete, in a card's ⋯ menu, asks first, then sends `DELETE`. A reload starts it fresh.
+
+{{ demo "listing" 760 }}
+
 ## One route, a page or a fragment
 
 The listing's search box asks for `/projects/?q=…` through htmx and swaps the results into the page. A browser opening the same URL wants the whole page. One registration serves both:

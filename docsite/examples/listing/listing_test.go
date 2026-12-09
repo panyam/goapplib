@@ -80,3 +80,25 @@ func TestThePagerShowsWhereYouAre(t *testing.T) {
 		t.Errorf("page 1 of 3 at one per page: %d\n%s", rec.Code, b)
 	}
 }
+
+// Mounted under a prefix, as the docsite's live demo mounts it, every URL the app writes stays under
+// the prefix: the listing's links, the search's target, the delete, and a delete's redirect.
+func TestTheListingWorksUnderAPathPrefix(t *testing.T) {
+	site := &Site{Projects: []Project{{"1", "Atlas", "Maps"}, {"2", "Beacon", "Alerts"}}}
+	app := goal.NewApp(site, Templates())
+	app.PathPrefix = "/demo/app"
+	h := http.StripPrefix("/demo/app", NewHandler(app))
+
+	b := body(do(h, "GET", "/demo/app/projects/", false))
+	for _, want := range []string{`href="/demo/app/projects/1"`, `hx-get="/demo/app/projects/"`, `data-delete-url="/demo/app/projects/1"`, `href="/demo/app/static/css/tailwind.css"`} {
+		if !strings.Contains(b, want) {
+			t.Errorf("listing under a prefix is missing %s", want)
+		}
+	}
+	if strings.Contains(b, `"/projects/`) {
+		t.Errorf("listing under a prefix still links to /projects/")
+	}
+	if rec := do(h, "DELETE", "/demo/app/projects/1", false); rec.Code != 303 || rec.Header().Get("Location") != "/demo/app/projects/" {
+		t.Errorf("DELETE under a prefix: %d to %q", rec.Code, rec.Header().Get("Location"))
+	}
+}

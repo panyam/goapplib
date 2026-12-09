@@ -27,7 +27,6 @@ require (
 	github.com/panyam/oneauth v0.3.30 // indirect
 	github.com/panyam/oneauth/oauth2 v0.3.30 // indirect
 	github.com/panyam/servicekit v0.2.9 // indirect
-	github.com/panyam/templar v0.1.6 // indirect
 	github.com/radovskyb/watcher v1.0.7 // indirect
 	github.com/yuin/goldmark v1.8.2 // indirect
 	github.com/yuin/goldmark-highlighting v0.0.0-20220208100518-594be1970594 // indirect
@@ -50,6 +49,7 @@ require (
 require (
 	github.com/panyam/goapplib v0.8.6
 	github.com/panyam/goapplib/storage v0.8.0
+	github.com/panyam/templar v0.1.6
 	google.golang.org/protobuf v1.36.11
 )
 

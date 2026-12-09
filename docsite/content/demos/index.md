@@ -1,6 +1,6 @@
 ---
 title: "Demos"
-description: "Every live demo on this site in one place: islands, the component lifecycle, tours, the dock, and Go handlers in a Web Worker."
+description: "Every live demo on this site in one place: islands, the component lifecycle, tours, the dock, Go handlers in a Web Worker, and two whole apps."
 ---
 
 Each demo below runs in your browser. It's built from [`docsite/demos/`](https://github.com/panyam/goapplib/tree/main/docsite/demos) against the goapplib on `main`, and `make exercise-docsite` drives every one in headless Chromium before the site deploys. Each card links the demo on its own, the guide section that explains it, and its source.
@@ -80,6 +80,19 @@ Each demo below runs in your browser. It's built from [`docsite/demos/`](https:/
 </div>
 </div>
 
-## Coming next
+## Whole apps
 
-The views, routing, templates and htmx guides walk through whole apps in [`docsite/examples/`](https://github.com/panyam/goapplib/tree/main/docsite/examples). GitHub Pages can't run their Go server, so they have no live demo yet. [#147](https://github.com/panyam/goapplib/issues/147) runs them in the browser through wasmhost.
+The views, routing, templates and htmx guides walk through whole apps in [`docsite/examples/`](https://github.com/panyam/goapplib/tree/main/docsite/examples). GitHub Pages can't run a Go server, so each app's handlers run as wasm in a Web Worker, and a service worker passes them the requests from the app's frame.
+
+<div class="features">
+<div class="feature-card">
+<h3>Games</h3>
+<p>Views, mixins and routes: a paged list of games, a page per game, and a delete from that page through htmx.</p>
+<p><a href="{{.Site.PathPrefix}}/guide/views/">Guide</a> · <a href="{{ assetURL "static/demos/games/index.html" }}">Open</a> · <a href="https://github.com/panyam/goapplib/tree/main/docsite/demos/games">Source</a></p>
+</div>
+<div class="feature-card">
+<h3>Projects listing</h3>
+<p>Templates and htmx: goapplib's EntityListing and pager, a search that swaps in only the results, and a delete.</p>
+<p><a href="{{.Site.PathPrefix}}/guide/htmx/">Guide</a> · <a href="{{ assetURL "static/demos/listing/index.html" }}">Open</a> · <a href="https://github.com/panyam/goapplib/tree/main/docsite/demos/listing">Source</a></p>
+</div>
+</div>

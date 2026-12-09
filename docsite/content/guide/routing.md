@@ -9,7 +9,7 @@ goapplib's routing is Go's own `http.ServeMux`, with helpers that turn a view ty
 {{ includeFileText "examples/games/routes.go" }}
 ```
 
-The example's test sends the same requests through both handlers and expects the same answers, so the two ways really are interchangeable.
+The example's test sends the same requests through both handlers and expects the same answers, so the two ways really are interchangeable. The [Views and mixins]({{.Site.PathPrefix}}/guide/views/) page runs the app live.
 
 ## Register
 
@@ -41,6 +41,21 @@ Two things are easy to trip over inside a group.
 
 - **`r.URL.Path` has the prefix stripped.** In the example's `NewGamePage`, `r.URL.Path` is `/new`, not `/games/new`. To send someone back to where they were, use `r.RequestURI`, which keeps the path the browser asked for. The example's login redirect does that, and its test checks for `next=/games/new`.
 - **Patterns that could match the same path can't share a mux.** Go refuses, at registration, to put a nested group at `/admin/` beside a route `/{id}/view`, because `/admin/view` would match both. Rename one, or give the wildcard route a fixed first segment.
+
+## Mounting under a prefix
+
+An app usually owns its origin, so `/games/7` is its URL for game 7. When it's mounted somewhere else, say at `/tools/` behind a proxy, every URL it writes has to start with `/tools`. The live demos on this site need this too, since each one runs its app under the demo's own directory.
+
+Set `app.PathPrefix = "/tools"` and strip the prefix from requests yourself:
+
+```go
+app.PathPrefix = "/tools"
+http.Handle("/tools/", http.StripPrefix("/tools", games.NewHandler(app)))
+```
+
+Then write the app's URLs through the prefix. In Go, `app.Path("/games/")` returns `/tools/games/`, for a redirect or a navigation item's `Href`. In a template, `{{`{{ path "/games/" }}`}}` does the same. goapplib's own templates already do it for their stylesheet, header links and logout form. A path that isn't root-relative comes back unchanged, so `?page=2` and `https://…` are safe to pass. With no prefix, `Path` returns its argument, so an app that owns its origin renders exactly what it did before.
+
+`r.RequestURI` keeps the prefix, as it keeps a group's, so a `next=` built from it already points at the right place.
 
 ## MuxBuilder
 

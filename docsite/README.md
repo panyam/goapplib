@@ -74,6 +74,17 @@ with `replace ../`, so a demo can import the exercises' services (`exercise/wasm
 exercises' generated Connect code gets `@bufbuild/*` and `@connectrpc/*` from this package, never
 from the exercise's own `node_modules` (the one-copy plugin in `build.mjs`).
 
+### Whole-app demos
+
+A demo with a `wasm/` directory and an `sw.ts` runs one of the example apps in a frame, links,
+forms and htmx included. `wasm/main.go` mounts the app's handler under its `PathPrefix`, and `sw.ts`
+is one line, `import "../_goalapp/sw"`. `build.mjs` bundles it as `sw.js`, which keeps one URL
+across builds, since the browser checks that URL for updates. It also copies htmx, and writes a
+Tailwind build of goapplib's templates and the examples' templates as `tailwind.css`. The service
+worker serves both in place of the CDN and `/static/css/tailwind.css`. `main.ts` calls
+`startApp(ns, frame)` from `_goalapp/goalapp.ts`, opens a path with `app.open("games/")`, and
+checks the app through the frame's document. `demos/games/` and `demos/listing/` are the two.
+
 ### Island demos
 
 A demo with a `page/` directory is an island page, rendered by Go the way an app's server renders
