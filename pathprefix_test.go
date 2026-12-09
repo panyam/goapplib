@@ -21,6 +21,7 @@ func TestPathAddsThePrefixToRootRelativePaths(t *testing.T) {
 		{"/tools", "?page=2", "?page=2"},
 		{"/tools", "https://example.com/x", "https://example.com/x"},
 		{"/tools", "//cdn.example.com/x.js", "//cdn.example.com/x.js"},
+		{"/tools", `/\evil.example.com`, `/\evil.example.com`},
 	}
 	for _, c := range cases {
 		app := &App[any]{PathPrefix: c.prefix}

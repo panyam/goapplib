@@ -30,14 +30,16 @@ type App[AppContext any] struct {
 
 // Path returns the URL of p, a root-relative path inside the app, under PathPrefix. With no prefix it
 // returns p unchanged. Use it wherever Go code writes one of the app's URLs into a page or a header:
-// a redirect's Location, a navigation item's Href.
+// a redirect's Location, a navigation item's Href. A p that isn't root-relative comes back unchanged,
+// including "//host" and "/\host", which browsers read as another host. Path adds a prefix; it
+// doesn't make a URL from the request safe to redirect to.
 func (app *App[AppContext]) Path(p string) string {
 	return joinPrefix(app.PathPrefix, p)
 }
 
 func joinPrefix(prefix, p string) string {
 	prefix = strings.TrimRight(prefix, "/")
-	if prefix == "" || !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") {
+	if prefix == "" || !strings.HasPrefix(p, "/") || len(p) > 1 && (p[1] == '/' || p[1] == '\\') {
 		return p
 	}
 	return prefix + p
