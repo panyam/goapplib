@@ -76,6 +76,11 @@ func (d *Dir) Put(ctx context.Context, r io.Reader) (Hash, error) {
 		return "", err
 	}
 	if err := os.Rename(tmp.Name(), p); err != nil {
+		// Windows refuses a rename onto a file another Put just placed, or one a reader holds open.
+		// The name is the hash, so a file already there holds these bytes (#324).
+		if _, serr := os.Stat(p); serr == nil {
+			return h, nil
+		}
 		return "", err
 	}
 	return h, nil

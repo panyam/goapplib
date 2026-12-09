@@ -43,6 +43,10 @@ func TestTrimDropsTheLeastRecentlyReadCopies(t *testing.T) {
 	if err := c.Link(linked, filepath.Join(t.TempDir(), "view")); err != nil {
 		t.Fatal(err)
 	}
+	// Link marks the copy as read, so make it the oldest again: only its link count keeps it.
+	if p, _ := local.Path(linked); os.Chtimes(p, start.Add(-time.Minute), start.Add(-time.Minute)) != nil {
+		t.Fatal("can't set the linked copy's time")
+	}
 	// Reading the third makes it the most recently read, ahead of the fourth.
 	rc, err := c.Open(ctx, read)
 	if err != nil {
