@@ -40,18 +40,20 @@ run_group() {
   case "$1" in
     test)
       step workflows scripts/local-ci check-workflows
-      step make-test env GOFLAGS=-v make test
+      step make-test make test
       step versions scripts/check-versions.sh
       step readmes scripts/check-readmes.mjs
       step npm-dry-run env DRY_RUN=1 scripts/npm-publish.sh
       ;;
     azurite)
       local port; port=$(free_port)
-      step azurite env GOFLAGS=-v make test-azurite AZURITE_PORT="$port"
+      step azurite make test-azurite AZURITE_PORT="$port"
       ;;
-    exercise-*)
-      step "$1" make "$1"
-      ;;
+    exercise-wasmhost) step exercise-wasmhost make exercise-wasmhost ;;
+    exercise-islands) step exercise-islands make exercise-islands ;;
+    exercise-worker-state) step exercise-worker-state make exercise-worker-state ;;
+    exercise-tour) step exercise-tour make exercise-tour ;;
+    exercise-storage) step exercise-storage make exercise-storage ;;
   esac
 }
 
@@ -77,8 +79,9 @@ total() {
   echo "$n"
 }
 summary=()
-go_tests=$(total '^[[:space:]]*--- PASS:' make-test azurite exercise-storage)
-[ "$go_tests" = 0 ] || summary+=("$go_tests Go tests")
+# Not GOFLAGS=-v: tests that shell out to go run would inherit it and print package names.
+go_pkgs=$(total '^ok[[:space:]]' make-test azurite exercise-storage)
+[ "$go_pkgs" = 0 ] || summary+=("$go_pkgs Go packages")
 ts_tests=$(grep -hE '^[[:space:]]*Tests[[:space:]]+[0-9]+ passed' "$log_dir"/make-test.log 2>/dev/null | grep -oE '[0-9]+ passed' | awk '{n += $1} END {print n + 0}')
 [ "$ts_tests" = 0 ] || summary+=("$ts_tests TS tests")
 checks=$(total '^PASS ' exercise-wasmhost exercise-islands exercise-worker-state exercise-tour)
