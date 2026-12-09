@@ -140,8 +140,10 @@ func TestLoginSetsTheCookieAndGoesBack(t *testing.T) {
 		if code != 303 || loc != "/games/new" || !strings.HasPrefix(cookie, "user=ada;") {
 			t.Errorf("%s: POST /login is %d to %q, cookie %q", name, code, loc, cookie)
 		}
-		if code, loc, _, _ := post(h, "/login", url.Values{"username": {"ada"}, "next": {"//evil.example/"}}, ""); code != 303 || loc != "/games/" {
-			t.Errorf("%s: POST /login with an off-site next is %d to %q", name, code, loc)
+		for _, next := range []string{"//evil.example/", "/\\evil.example/", "https://evil.example/"} {
+			if code, loc, _, _ := post(h, "/login", url.Values{"username": {"ada"}, "next": {next}}, ""); code != 303 || loc != "/games/" {
+				t.Errorf("%s: POST /login with next %q is %d to %q", name, next, code, loc)
+			}
 		}
 		if code, _, cookie, _ := post(h, "/login", url.Values{"username": {" "}}, ""); code != 400 || cookie != "" {
 			t.Errorf("%s: POST /login with no name is %d, cookie %q", name, code, cookie)

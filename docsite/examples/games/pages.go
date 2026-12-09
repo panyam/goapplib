@@ -119,7 +119,9 @@ type LoginPage struct {
 func (p *LoginPage) Load(r *http.Request, w http.ResponseWriter, app *goal.App[*Site]) (error, bool) {
 	p.Title = "Log in"
 	p.fill(r, app, "")
-	p.Next = localPath(r.URL.Query().Get("next"), "")
+	if next := r.URL.Query().Get("next"); isLocalPath(next) {
+		p.Next = next
+	}
 	return nil, false
 }
 
@@ -131,8 +133,12 @@ func login(app *goal.App[*Site]) http.HandlerFunc {
 			http.Error(w, "a username is required", http.StatusBadRequest)
 			return
 		}
-		http.SetCookie(w, &http.Cookie{Name: "user", Value: name, Path: app.Path("/"), HttpOnly: true, SameSite: http.SameSiteLaxMode})
-		http.Redirect(w, r, localPath(r.FormValue("next"), app.Path("/games/")), http.StatusSeeOther)
+		http.SetCookie(w, &http.Cookie{Name: "user", Value: name, Path: app.Path("/"), HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+		to := app.Path("/games/")
+		if next := r.FormValue("next"); isLocalPath(next) {
+			to = next
+		}
+		http.Redirect(w, r, to, http.StatusSeeOther)
 	}
 }
 
@@ -140,8 +146,12 @@ func login(app *goal.App[*Site]) http.HandlerFunc {
 // here, since oneauth serves logout as POST only.
 func logout(app *goal.App[*Site]) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		http.SetCookie(w, &http.Cookie{Name: "user", Path: app.Path("/"), MaxAge: -1})
-		http.Redirect(w, r, localPath(r.URL.Query().Get("to"), app.Path("/games/")), http.StatusSeeOther)
+		http.SetCookie(w, &http.Cookie{Name: "user", Path: app.Path("/"), MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+		to := app.Path("/games/")
+		if next := r.URL.Query().Get("to"); isLocalPath(next) {
+			to = next
+		}
+		http.Redirect(w, r, to, http.StatusSeeOther)
 	}
 }
 
@@ -163,13 +173,10 @@ func createGame(app *goal.App[*Site]) http.HandlerFunc {
 	}
 }
 
-// localPath returns p if it's a path on this site, and otherwise fallback, so a ?next= can't send
-// someone to another host. "//host" and "/\host" are other hosts to a browser.
-func localPath(p, fallback string) string {
-	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.HasPrefix(p, "/\\") {
-		return fallback
-	}
-	return p
+// isLocalPath reports whether p is a path on this site, so a ?next= can't send someone to another
+// host. "//host" and "/\host" are other hosts to a browser.
+func isLocalPath(p string) bool {
+	return strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "//") && !strings.HasPrefix(p, "/\\")
 }
 
 // deleteGame is a plain handler beside the pages: no view and no template.
