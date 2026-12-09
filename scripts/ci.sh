@@ -7,13 +7,14 @@
 #   scripts/ci.sh exercise-wasmhost      and the other exercise-* groups: one browser exercise each
 #   scripts/ci.sh azurite                the azblob tests against its own Azurite on a free port
 #   scripts/ci.sh exercise-storage       the notes app over a folder mount and a fake GitHub
+#   scripts/ci.sh windows                go vet and go test in each storage module; GitHub runs it on Windows
 #   scripts/ci.sh all                    every group
 #
 # Each step's output goes to a log folder, and a failing step prints its tail. The run ends with a
 # `local-ci-summary:` line, also written to $GITHUB_STEP_SUMMARY on GitHub.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-groups_all=(test exercise-wasmhost exercise-islands exercise-worker-state exercise-tour azurite exercise-storage)
+groups_all=(test exercise-wasmhost exercise-islands exercise-worker-state exercise-tour azurite exercise-storage windows)
 group=${1:-all}
 case " all ${groups_all[*]} " in *" $group "*) ;; *) echo "usage: $0 [all|${groups_all[*]// /|}]" >&2; exit 2 ;; esac
 
@@ -54,6 +55,12 @@ run_group() {
     exercise-worker-state) step exercise-worker-state make exercise-worker-state ;;
     exercise-tour) step exercise-tour make exercise-tour ;;
     exercise-storage) step exercise-storage make exercise-storage ;;
+    windows)
+      # Every module runs before the group fails, so one run shows each module that breaks.
+      for m in $(scripts/go-modules.sh | grep '^storage'); do
+        step "windows-${m//\//-}" bash -c "cd $m && go vet ./... && go test ./..."
+      done
+      ;;
   esac
 }
 
@@ -82,7 +89,7 @@ total() {
 }
 summary=()
 # Not GOFLAGS=-v: tests that shell out to go run would inherit it and print package names.
-go_pkgs=$(total '^ok[[:space:]]' make-test azurite exercise-storage)
+go_pkgs=$(total '^ok[[:space:]]' make-test azurite exercise-storage $(cd "$log_dir" && ls windows-*.log 2>/dev/null | sed 's/\.log$//'))
 [ "$go_pkgs" = 0 ] || summary+=("$go_pkgs Go packages")
 ts_tests=$({ grep -hE '^[[:space:]]*Tests[[:space:]]+[0-9]+ passed' "$log_dir"/make-test.log 2>/dev/null || true; } | { grep -oE '[0-9]+ passed' || true; } | awk '{n += $1} END {print n + 0}')
 [ "$ts_tests" = 0 ] || summary+=("$ts_tests TS tests")
