@@ -4,7 +4,8 @@
 # pins the docs to the new version (pin-docs.sh), and commits "Release vX.Y.Z" if
 # anything changed. Then it tags vX.Y.Z, plus <dir>/vX.Y.Z for each nested Go module
 # (go-modules.sh), and pushes main and the tags. Given a notes file, it creates the GitHub release.
-# The v tag runs publish.yml, which publishes the npm packages.
+# The v tag runs publish.yml, which publishes the npm packages. Last, it pushes protos/ to the BSR
+# as buf.build/goal/goapplib, labelled with the tag.
 #
 #   scripts/release.sh 0.7.12 [notes.md]
 set -euo pipefail
@@ -58,6 +59,15 @@ for t in "${tags[@]}"; do git tag -a "$t" -m "$t"; done
 git push -q origin main "${tags[@]:1}"
 git push -q origin "v$v"
 echo "pushed main and ${tags[*]}; publish.yml runs on v$v"
+
+# Apps import goapplib's protos (BlobRef, #298) from buf.build/goal/goapplib. The BSR keeps a commit
+# only when the protos changed, and labels it with the tag. A failure here leaves the tags and npm
+# alone, so it warns and says how to push by hand.
+if command -v buf >/dev/null; then
+  (cd protos && buf push --label "v$v") || echo "warning: buf push failed; run: (cd protos && buf push --label v$v)" >&2
+else
+  echo "warning: buf isn't installed, so buf.build/goal/goapplib didn't get v$v" >&2
+fi
 
 if [ -n "$notes" ]; then
   gh release create "v$v" --notes-file "$notes" --verify-tag
