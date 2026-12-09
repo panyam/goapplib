@@ -24,7 +24,7 @@ What we found:
 
 ## Popout windows (#139)
 
-A reader with two monitors wants the schematic on one screen and the Checks table on the other. dockview can pop a group out into its own browser window with `api.addPopoutGroup`. #139 tried that through `dock.api`, and what it found is below. Since 0.8.9 the dock does popouts itself (#294, [Popout windows](../dock/#popout-windows)). The demo now pops out a Solid panel, a canvas and a plain-DOM notes box from their ⋯ menus, uses each one there, switches the theme, docks the canvas back, and reloads. Your browser may ask to allow pop-ups.
+A reader with two monitors wants the schematic on one screen and the Checks table on the other. dockview can pop a group out into its own browser window with `api.addPopoutGroup`. #139 tried that through `dock.api`, and what it found is below. Since 0.8.9 the dock does popouts itself (#294, [Popout windows](../dock/#popout-windows)). The demo now pops out a Solid panel, a canvas and a plain-DOM notes box from their ⋯ menus, uses each one there, presses a shortcut and opens the `?` list in a window, switches the theme, docks the canvas back, and reloads. Your browser may ask to allow pop-ups.
 
 {{ demo "dock-popout" 760 }}
 

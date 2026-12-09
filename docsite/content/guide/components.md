@@ -82,4 +82,17 @@ const off = keys.register([
 
 A key names its modifiers. `mod` is ⌘ on a Mac and Ctrl elsewhere. A plain letter fires only with no modifier held, so `c` never takes ⌘C. The manager calls `preventDefault` only on a key a shortcut takes, so every other key, Escape included, reaches the page. A key in a text field belongs to the field unless the shortcut sets `inInputs`. When two shortcuts share a key, the one registered last whose `contextFilter` accepts the event runs, so a popup registers its arrow keys over the page's while it is open. A `listOnly` entry appears in the list and handles nothing, for a key some other code handles.
 
+A panel popped out into its own window has its own document, and the manager hears only the page's. `keys.listenTo(doc)` adds another document and returns a function that stops listening to it. A key pressed there goes through the same shortcuts. `?` opens the list in the window the reader pressed it in, and so does the indicator for a key waiting on a number. A `contextFilter` gets the event as before, so `event.target.ownerDocument` says which window it came from. `destroy()` stops every document. With tsappkit-dock, call it from `onDocument`:
+
+```ts
+const stops = new Map<Document, () => void>();
+createDock({
+  // ...
+  onDocument: (doc, opened) => {
+    if (opened) stops.set(doc, keys.listenTo(doc));
+    else { stops.get(doc)?.(); stops.delete(doc); }
+  },
+});
+```
+
 The list styles itself. Its colours and sizes are `--tsappkit-keys-*` CSS variables, such as `--tsappkit-keys-bg` and `--tsappkit-keys-accent`, so an app themes it from its own stylesheet.

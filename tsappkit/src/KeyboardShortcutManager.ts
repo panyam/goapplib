@@ -178,11 +178,18 @@ function injectStyle(doc: Document): void {
     doc.head.prepend(style);
 }
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
-    const e = document.createElement(tag);
+function el<K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
+    const e = doc.createElement(tag);
     if (cls) e.className = cls;
     if (text !== undefined) e.textContent = text;
     return e;
+}
+
+// keyDocument is the document a key was pressed in, which is a popout window's for a key pressed there.
+function keyDocument(event: KeyboardEvent): Document {
+    const target = event.target as Node | null;
+    if (target?.nodeType === 9) return target as Document;
+    return target?.ownerDocument ?? event.view?.document ?? document;
 }
 
 interface Entry {
@@ -200,6 +207,7 @@ export class KeyboardShortcutManager {
     private timeout: number = 3000;
     private timeoutId: number | null = null;
     private helpOverlay: HTMLElement | null = null;
+    private indicator: HTMLElement | null = null;
     private immediateExecution: boolean = false;
     private previewDelay: number = 300;
     private previewTimeoutId: number | null = null;
@@ -208,6 +216,10 @@ export class KeyboardShortcutManager {
     private readonly helpKey: string | null;
     private readonly helpTitle: string;
     private readonly onKeydown = (e: KeyboardEvent) => this.handleKeydown(e);
+    // docs are the documents the manager listens to: the page's, and each one listenTo added.
+    private readonly docs = new Set<Document>();
+    // doc is where the help and the indicator draw: the document of the last key the manager took.
+    private doc: Document = document;
 
     constructor(config: ShortcutManagerConfig = {}) {
         this.helpContainer = config.helpContainer || null;
@@ -218,7 +230,27 @@ export class KeyboardShortcutManager {
         this.helpKey = config.helpKey === undefined ? '?' : config.helpKey;
         this.helpTitle = config.helpTitle ?? 'Keyboard shortcuts';
         if (config.shortcuts) this.register(config.shortcuts);
-        document.addEventListener('keydown', this.onKeydown);
+        this.listenTo(document);
+    }
+
+    /**
+     * Listens for keys in another document too, such as a popout window's, and returns a function
+     * that stops. A key pressed there goes through the same shortcuts, and the help and the number
+     * indicator show in that document. Stopping hides them if they're showing there, so call it
+     * before the window closes. Listening to a document twice changes nothing. `destroy` stops
+     * every document.
+     */
+    public listenTo(doc: Document): () => void {
+        if (!this.docs.has(doc)) {
+            this.docs.add(doc);
+            doc.addEventListener('keydown', this.onKeydown);
+        }
+        return () => {
+            if (!this.docs.delete(doc)) return;
+            doc.removeEventListener('keydown', this.onKeydown);
+            if (this.helpOverlay?.ownerDocument === doc || this.indicator?.ownerDocument === doc) this.resetState();
+            if (this.doc === doc) this.doc = document;
+        };
     }
 
     /**
@@ -243,6 +275,7 @@ export class KeyboardShortcutManager {
 
     private handleKeydown(event: KeyboardEvent): void {
         if (event.defaultPrevented) return;
+        const from = keyDocument(event);
         const typing = focusTakes(event.target as HTMLElement | null, event);
 
         if (event.key === 'Escape' && (this.helpOverlay || this.state !== KeyboardState.NORMAL)) {
@@ -263,6 +296,7 @@ export class KeyboardShortcutManager {
         if (entry) {
             event.preventDefault();
             if (entry.config.requiresArgs) {
+                this.doc = from;
                 this.state = KeyboardState.AWAITING_ARGS;
                 this.current = entry;
                 this.currentArgs = '';
@@ -277,7 +311,7 @@ export class KeyboardShortcutManager {
 
         if (!typing && this.helpKey && event.key === this.helpKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
             event.preventDefault();
-            this.toggleHelp();
+            this.toggleHelp(from);
         }
     }
 
@@ -408,27 +442,33 @@ export class KeyboardShortcutManager {
     }
 
     private updateStateIndicator(): void {
-        document.getElementById('keyboard-state-indicator')?.remove();
+        this.indicator?.remove();
+        this.indicator = null;
         if (this.state === KeyboardState.NORMAL || !this.current) return;
 
-        injectStyle(document);
-        const indicator = el('div', 'tsappkit-keys-indicator');
+        const doc = this.doc;
+        injectStyle(doc);
+        const indicator = el(doc, 'div', 'tsappkit-keys-indicator');
         indicator.id = 'keyboard-state-indicator';
         indicator.setAttribute('role', 'status');
-        const line = el('div');
-        line.append(el('kbd', undefined, comboLabel(this.current.config.key)), ' ', document.createTextNode(this.currentArgs || '_'));
-        indicator.append(line, el('div', undefined, this.current.config.description));
-        document.body.appendChild(indicator);
+        const line = el(doc, 'div');
+        line.append(el(doc, 'kbd', undefined, comboLabel(this.current.config.key)), ' ', doc.createTextNode(this.currentArgs || '_'));
+        indicator.append(line, el(doc, 'div', undefined, this.current.config.description));
+        doc.body.appendChild(indicator);
+        this.indicator = indicator;
     }
 
-    /** Shows the help, or hides it when it is showing. */
-    public toggleHelp(): void {
-        if (this.helpOverlay) {
-            this.hideHelp();
-            return;
-        }
-        injectStyle(document);
-        const overlay = el('div', 'tsappkit-keys-help');
+    /**
+     * Shows the help in `doc`, the page's document by default, or hides it when it is showing there.
+     * Help showing in another document moves to `doc`.
+     */
+    public toggleHelp(doc: Document = document): void {
+        const showing = this.helpOverlay?.ownerDocument;
+        this.hideHelp();
+        if (showing === doc) return;
+        this.doc = doc;
+        injectStyle(doc);
+        const overlay = el(doc, 'div', 'tsappkit-keys-help');
         overlay.id = 'keyboard-help-overlay';
         overlay.setAttribute('role', 'dialog');
         overlay.setAttribute('aria-modal', 'true');
@@ -438,7 +478,7 @@ export class KeyboardShortcutManager {
         });
         this.helpOverlay = overlay;
         this.renderHelp();
-        const host = (this.helpContainer && document.querySelector(this.helpContainer)) || document.body;
+        const host = (this.helpContainer && doc.querySelector(this.helpContainer)) || doc.body;
         host.appendChild(overlay);
         overlay.querySelector<HTMLElement>('.tsappkit-keys-close')?.focus();
     }
@@ -446,13 +486,14 @@ export class KeyboardShortcutManager {
     private renderHelp(): void {
         const overlay = this.helpOverlay;
         if (!overlay) return;
-        const panel = el('div', 'tsappkit-keys-panel');
-        const head = el('div', 'tsappkit-keys-head');
-        const close = el('button', 'tsappkit-keys-close', '×');
+        const doc = overlay.ownerDocument;
+        const panel = el(doc, 'div', 'tsappkit-keys-panel');
+        const head = el(doc, 'div', 'tsappkit-keys-head');
+        const close = el(doc, 'button', 'tsappkit-keys-close', '×');
         close.type = 'button';
         close.setAttribute('aria-label', 'Close');
         close.addEventListener('click', () => this.hideHelp());
-        head.append(el('h2', undefined, this.helpTitle), close);
+        head.append(el(doc, 'h2', undefined, this.helpTitle), close);
         panel.append(head);
 
         const categories = new Map<string, ShortcutConfig[]>();
@@ -461,15 +502,16 @@ export class KeyboardShortcutManager {
             categories.set(c, [...(categories.get(c) ?? []), config]);
         }
         for (const [category, shortcuts] of categories) {
-            panel.append(el('h3', undefined, category));
+            panel.append(el(doc, 'h3', undefined, category));
             for (const s of shortcuts) {
                 // A row whose shortcut runs alone is a button, so a reader with no keyboard can run it
                 // from the list. A listOnly key or one that waits for a number is text.
                 const runs = !s.listOnly && !s.requiresArgs;
-                const row = el(runs ? 'button' : 'div', 'tsappkit-keys-row');
-                row.append(el('span', undefined, s.description), el('kbd', undefined, comboLabel(s.key) + (s.requiresArgs ? ' <number>' : '')));
-                if (row instanceof HTMLButtonElement) {
-                    row.type = 'button';
+                const row = el(doc, runs ? 'button' : 'div', 'tsappkit-keys-row');
+                row.append(el(doc, 'span', undefined, s.description), el(doc, 'kbd', undefined, comboLabel(s.key) + (s.requiresArgs ? ' <number>' : '')));
+                // A popout's button is its own window's HTMLButtonElement, so instanceof can't test it.
+                if (runs) {
+                    (row as HTMLButtonElement).type = 'button';
                     row.addEventListener('click', () => {
                         this.hideHelp();
                         this.executeShortcut(s);
@@ -479,7 +521,7 @@ export class KeyboardShortcutManager {
             }
         }
         const closeKeys = this.helpKey ? `Esc or ${this.helpKey}` : 'Esc';
-        panel.append(el('p', 'tsappkit-keys-foot', `${closeKeys} closes this list.`));
+        panel.append(el(doc, 'p', 'tsappkit-keys-foot', `${closeKeys} closes this list.`));
         overlay.replaceChildren(panel);
     }
 
@@ -492,7 +534,8 @@ export class KeyboardShortcutManager {
 
     /** Removes the manager's listener, its indicator and its help. */
     public destroy(): void {
-        document.removeEventListener('keydown', this.onKeydown);
+        for (const doc of this.docs) doc.removeEventListener('keydown', this.onKeydown);
+        this.docs.clear();
         this.cancelPreviewExecution();
         this.resetState();
         this.hideHelp();

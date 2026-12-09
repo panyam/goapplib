@@ -215,3 +215,137 @@ describe("KeyboardShortcutManager help", () => {
     expect(help()).toBeNull();
   });
 });
+
+describe("KeyboardShortcutManager.listenTo", () => {
+  // An iframe's document stands in for a popout window's. It has its own window, so its elements
+  // are another realm's, as a popout's are.
+  function popout(): Document {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    return frame.contentDocument!;
+  }
+  const helpIn = (doc: Document) => doc.getElementById("keyboard-help-overlay");
+
+  it("a key pressed in another document runs its shortcut once that document is listened to", () => {
+    const handler = vi.fn();
+    const m = manager([{ key: "l", handler, description: "layers" }]);
+    const doc = popout();
+    press("l", {}, doc.body);
+    expect(handler).not.toHaveBeenCalled();
+    m.listenTo(doc);
+    expect(press("l", {}, doc.body).defaultPrevented).toBe(true);
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it("a contextFilter sees the event from the other document", () => {
+    const m = manager();
+    const doc = popout();
+    m.listenTo(doc);
+    const seen: (Document | null)[] = [];
+    m.register({ key: "m", handler: () => {}, description: "measure", contextFilter: (e) => (seen.push((e.target as Node).ownerDocument), true) });
+    press("m", {}, doc.body);
+    expect(seen).toEqual([doc]);
+  });
+
+  it("? shows the help in the document the key came from, and its rows run there", () => {
+    const handler = vi.fn();
+    const m = manager([{ key: "l", handler, description: "Show the layer list" }]);
+    const doc = popout();
+    m.listenTo(doc);
+    press("?", { shiftKey: true }, doc.body);
+    expect(helpIn(doc)).not.toBeNull();
+    expect(helpIn(document)).toBeNull();
+    expect(doc.head.querySelector("style[data-tsappkit-keys-style]")).not.toBeNull();
+    doc.querySelector<HTMLButtonElement>("button.tsappkit-keys-row")!.click();
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(helpIn(doc)).toBeNull();
+  });
+
+  it("? in another window moves the help there, and Escape there closes it", () => {
+    const m = manager([{ key: "l", handler: () => {}, description: "layers" }]);
+    const doc = popout();
+    m.listenTo(doc);
+    press("?", { shiftKey: true });
+    expect(helpIn(document)).not.toBeNull();
+    press("?", { shiftKey: true }, doc.body);
+    expect(helpIn(document)).toBeNull();
+    expect(helpIn(doc)).not.toBeNull();
+    press("?", { shiftKey: true }, doc.body);
+    expect(helpIn(doc)).toBeNull();
+    press("?", { shiftKey: true }, doc.body);
+    press("Escape", {}, doc.body);
+    expect(helpIn(doc)).toBeNull();
+  });
+
+  it("toggleHelp(doc) opens the help in that document", () => {
+    const m = manager([{ key: "l", handler: () => {}, description: "layers" }]);
+    const doc = popout();
+    m.toggleHelp(doc);
+    expect(helpIn(doc)).not.toBeNull();
+    expect(helpIn(document)).toBeNull();
+  });
+
+  it("a shortcut waiting for a number shows its indicator in the document the key came from", () => {
+    const handler = vi.fn();
+    const m = manager([{ key: "c", handler, description: "copy rows", requiresArgs: true }]);
+    const doc = popout();
+    m.listenTo(doc);
+    press("c", {}, doc.body);
+    expect(doc.getElementById("keyboard-state-indicator")).not.toBeNull();
+    expect(document.getElementById("keyboard-state-indicator")).toBeNull();
+    press("3", {}, doc.body);
+    press("Enter", {}, doc.body);
+    expect(handler).toHaveBeenCalledWith("3");
+    expect(doc.getElementById("keyboard-state-indicator")).toBeNull();
+  });
+
+  it("the returned function stops it, and hides the help and indicator showing there", () => {
+    const handler = vi.fn();
+    const m = manager([
+      { key: "l", handler, description: "layers" },
+      { key: "c", handler: () => {}, description: "copy rows", requiresArgs: true },
+    ]);
+    const doc = popout();
+    const stop = m.listenTo(doc);
+    press("?", { shiftKey: true }, doc.body);
+    stop();
+    expect(helpIn(doc)).toBeNull();
+    press("l", {}, doc.body);
+    expect(handler).not.toHaveBeenCalled();
+
+    const again = m.listenTo(doc);
+    press("c", {}, doc.body);
+    again();
+    expect(doc.getElementById("keyboard-state-indicator")).toBeNull();
+    expect(m.getState()).toBe("normal");
+    again();
+    press("l");
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it("destroy stops every document", () => {
+    const handler = vi.fn();
+    const m = manager([{ key: "l", handler, description: "layers" }]);
+    const doc = popout();
+    m.listenTo(doc);
+    m.destroy();
+    press("l", {}, doc.body);
+    press("l");
+    expect(handler).not.toHaveBeenCalled();
+  });
+});
+
+describe("KeyboardShortcutManager indicator", () => {
+  it("leaves no indicator behind in the document it showed in when the help opens elsewhere", () => {
+    const m = manager([{ key: "c", handler: () => {}, description: "copy rows", requiresArgs: true }]);
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const doc = frame.contentDocument!;
+    m.listenTo(doc);
+    press("c");
+    expect(document.getElementById("keyboard-state-indicator")).not.toBeNull();
+    m.toggleHelp(doc);
+    press("Escape", {}, doc.body);
+    expect(document.getElementById("keyboard-state-indicator")).toBeNull();
+  });
+});

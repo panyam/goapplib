@@ -330,6 +330,43 @@ describe("move menus", () => {
     expect(dock.where("log")).toEqual({ kind: "grid" });
   });
 
+  it("a drawer tab opens its move menu on Shift+F10 or the context-menu key, with focus on the first item", () => {
+    const dock = make();
+    dock.show("log");
+    const tab = drawerEl("bottom")!.querySelector<HTMLButtonElement>('.dock-drawer-tab[data-panel="log"]')!;
+    expect(tab.getAttribute("aria-haspopup")).toBe("menu");
+    tab.focus();
+    const key = (key: string, init: KeyboardEventInit = {}) => {
+      const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+      tab.dispatchEvent(e);
+      return e;
+    };
+    expect(key("m").defaultPrevented).toBe(false);
+    expect(document.querySelector(".dock-menu")).toBeNull();
+    expect(key("F10", { shiftKey: true }).defaultPrevented).toBe(true);
+    expect(items()[0]).toBe("Dock");
+    expect(document.activeElement?.textContent).toBe("Dock");
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(document.querySelector(".dock-menu")).toBeNull();
+    key("ContextMenu");
+    expect(items()[0]).toBe("Dock");
+    pick("Dock");
+    expect(dock.where("log")).toEqual({ kind: "grid" });
+  });
+
+  it("Escape with a drawer tab's menu open closes the menu, keeps the drawer open and focuses the tab", () => {
+    const dock = make();
+    dock.show("log");
+    const tab = drawerEl("bottom")!.querySelector<HTMLButtonElement>('.dock-drawer-tab[data-panel="log"]')!;
+    tab.dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true }));
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(document.querySelector(".dock-menu")).toBeNull();
+    expect(drawerEl("bottom")!.style.display).toBe("flex");
+    expect(document.activeElement).toBe(tab);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(drawerEl("bottom")!.style.display).toBe("none");
+  });
+
   it("shifts the menu left to fit when its ⋯ is near the window's right edge", () => {
     const dock = make();
     dock.show("log");
