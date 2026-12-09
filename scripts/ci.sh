@@ -75,7 +75,9 @@ fi
 # total <pattern> <step>...: matching lines across the steps that ran.
 total() {
   local pattern=$1 n=0 f; shift
-  for f in "$@"; do [ -f "$log_dir/$f.log" ] && n=$((n + $(count "$pattern" "$f"))); done
+  for f in "$@"; do
+    if [ -f "$log_dir/$f.log" ]; then n=$((n + $(count "$pattern" "$f"))); fi
+  done
   echo "$n"
 }
 summary=()
