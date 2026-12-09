@@ -82,7 +82,7 @@ summary=()
 # Not GOFLAGS=-v: tests that shell out to go run would inherit it and print package names.
 go_pkgs=$(total '^ok[[:space:]]' make-test azurite exercise-storage)
 [ "$go_pkgs" = 0 ] || summary+=("$go_pkgs Go packages")
-ts_tests=$(grep -hE '^[[:space:]]*Tests[[:space:]]+[0-9]+ passed' "$log_dir"/make-test.log 2>/dev/null | grep -oE '[0-9]+ passed' | awk '{n += $1} END {print n + 0}')
+ts_tests=$({ grep -hE '^[[:space:]]*Tests[[:space:]]+[0-9]+ passed' "$log_dir"/make-test.log 2>/dev/null || true; } | { grep -oE '[0-9]+ passed' || true; } | awk '{n += $1} END {print n + 0}')
 [ "$ts_tests" = 0 ] || summary+=("$ts_tests TS tests")
 checks=$(total '^PASS ' exercise-wasmhost exercise-islands exercise-worker-state exercise-tour)
 pending=$(total '^FAIL \(pending ' exercise-wasmhost exercise-islands exercise-worker-state exercise-tour)
