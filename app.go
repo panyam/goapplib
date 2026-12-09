@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
-	"path"
 	"reflect"
 	"strings"
 
@@ -112,7 +111,7 @@ func SetupTemplatesFS(folders ...fs.FS) *tmplr.TemplateGroup {
 
 	loader := &tmplr.LoaderList{}
 	for _, folder := range folders {
-		loader.AddLoader(tmplr.NewFileSystemLoader(tmplr.FSFolder{FS: cleanFS{folder}, Path: "."}))
+		loader.AddLoader(tmplr.NewFileSystemLoader(tmplr.FSFolder{FS: folder, Path: "."}))
 	}
 	templates.Loader = loader
 
@@ -121,12 +120,6 @@ func SetupTemplatesFS(folders ...fs.FS) *tmplr.TemplateGroup {
 
 	return templates
 }
-
-// cleanFS cleans each name before opening it. templar joins an include such as "./BasePage.html"
-// onto its folder as written, and an embed.FS refuses a name with "./" in it.
-type cleanFS struct{ fs.FS }
-
-func (c cleanFS) Open(name string) (fs.File, error) { return c.FS.Open(path.Clean(name)) }
 
 // DefaultFuncMap returns the default template functions.
 func DefaultFuncMap() template.FuncMap {

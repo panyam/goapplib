@@ -2,7 +2,8 @@
 
 // The games demo's worker: docsite/examples/games, the app the views and routing guides walk through,
 // served on globalThis.games. The demo's service worker sends it every request under the demo's app/
-// directory, so the app is mounted there, with PathPrefix set to match.
+// directory, so the app is mounted there, with PathPrefix set to match. The worker keeps the app's
+// cookies itself (jar.go), so logging in sticks.
 package main
 
 import (
@@ -42,5 +43,5 @@ func main() {
 	mux.Handle("GET /{$}", http.RedirectHandler(app.Path("/games/"), http.StatusSeeOther))
 
 	h := wasmhost.New("games")
-	h.Serve(httphost.Handler(http.StripPrefix(prefix, mux)))
+	h.Serve(httphost.Handler(http.StripPrefix(prefix, (&cookieJar{}).wrap(mux))))
 }

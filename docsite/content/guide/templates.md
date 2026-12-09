@@ -3,7 +3,11 @@ title: "Templates and components"
 description: "How a page's template extends goapplib's layout, the template functions, and the components that ship with goapplib."
 ---
 
-goapplib's templates are Go's `html/template`, loaded through [templar](https://github.com/panyam/templar), which adds three directives: `include` to pull in another file, `namespace` to load one under a prefix, and `extend` to copy a template with some of its blocks swapped. Every page here is from `docsite/examples/listing` in goapplib's repo, a list of projects with search, paging and an htmx delete, plus an editor page in a `BorderLayout`. Its tests render each page on every pull request, so the templates on this page are ones that work. The [htmx]({{.Site.PathPrefix}}/guide/htmx/) page runs it live.
+goapplib's templates are Go's `html/template`, loaded through [templar](https://github.com/panyam/templar), which adds three directives: `include` to pull in another file, `namespace` to load one under a prefix, and `extend` to copy a template with some of its blocks swapped. Every page here is from `docsite/examples/listing` in goapplib's repo, a list of projects with search, paging and an htmx delete, plus an editor page in a `BorderLayout`. Its tests render each page on every pull request, so the templates on this page are ones that work.
+
+The app runs below, built from these templates, which it loads from its binary with `SetupTemplatesFS`. Its listing is goapplib's `EntityListing`, loaded under a namespace.
+
+{{ demo "listing" 760 }}
 
 ## Extending BasePage
 

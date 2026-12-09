@@ -49,7 +49,7 @@ require (
 require (
 	github.com/panyam/goapplib v0.8.6
 	github.com/panyam/goapplib/storage v0.8.0
-	github.com/panyam/templar v0.1.6
+	github.com/panyam/templar v0.1.7
 	google.golang.org/protobuf v1.36.11
 )
 

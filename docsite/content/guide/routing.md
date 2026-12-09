@@ -9,7 +9,11 @@ goapplib's routing is Go's own `http.ServeMux`, with helpers that turn a view ty
 {{ includeFileText "examples/games/routes.go" }}
 ```
 
-The example's test sends the same requests through both handlers and expects the same answers, so the two ways really are interchangeable. The [Views and mixins]({{.Site.PathPrefix}}/guide/views/) page runs the app live.
+The example's test sends the same requests through both handlers and expects the same answers, so the two ways really are interchangeable.
+
+The app runs below, mounted under this demo's own directory, with `PathPrefix` set to match (see [Mounting under a prefix](#mounting-under-a-prefix)). Every link, redirect and form in it goes through the routes above. Log in with any name, then create a game: the login redirects back with `next=`, as the next section describes.
+
+{{ demo "games" 760 }}
 
 ## Register
 

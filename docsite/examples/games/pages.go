@@ -3,6 +3,7 @@ package games
 import (
 	"net/http"
 	"net/url"
+	"strings"
 
 	goal "github.com/panyam/goapplib"
 )
@@ -31,8 +32,10 @@ type NavItem struct {
 	Active      bool
 }
 
-func (c *Chrome) fill(app *goal.App[*Site], active string) {
+func (c *Chrome) fill(r *http.Request, app *goal.App[*Site], active string) {
 	c.Header.AppName = app.Context.Name
+	c.Header.Username = app.Context.Auth.GetLoggedInUserId(r)
+	c.Header.IsLoggedIn = c.Header.Username != ""
 	c.NavigationItems = []NavItem{{Href: app.Path("/games/"), Label: "Games", Active: active == "games"}}
 }
 
@@ -54,7 +57,7 @@ func (p *GamesListPage) Load(r *http.Request, w http.ResponseWriter, app *goal.A
 
 func (p *GamesListPage) loadGames(r *http.Request, w http.ResponseWriter, app *goal.App[*Site]) (error, bool) {
 	p.Title = "Games"
-	p.fill(app, "games")
+	p.fill(r, app, "games")
 	games, total := app.Context.Store.List(p.Query, p.Offset(), p.PageSize)
 	p.Games = games
 	p.SetTotal(total, p.Offset()+len(games) < total)
@@ -77,7 +80,7 @@ func (p *GamePage) Load(r *http.Request, w http.ResponseWriter, app *goal.App[*S
 	}
 	p.Game = game
 	p.Title = game.Name
-	p.fill(app, "games")
+	p.fill(r, app, "games")
 	return nil, false
 }
 
@@ -101,9 +104,79 @@ func (p *NewGamePage) Load(r *http.Request, w http.ResponseWriter, app *goal.App
 		return nil, true
 	}
 	p.Title = "New game"
-	p.fill(app, "games")
-	p.Header.IsLoggedIn, p.Header.Username = true, p.Username
+	p.fill(r, app, "games")
 	return nil, false
+}
+
+// LoginPage asks for a name, with nothing to check it against: CookieAuth trusts the "user" cookie,
+// and POST /login sets it. Next is where to go after, from ?next=.
+type LoginPage struct {
+	goal.BasePage
+	Chrome
+	Next string
+}
+
+func (p *LoginPage) Load(r *http.Request, w http.ResponseWriter, app *goal.App[*Site]) (error, bool) {
+	p.Title = "Log in"
+	p.fill(r, app, "")
+	if next := r.URL.Query().Get("next"); isLocalPath(next) {
+		p.Next = next
+	}
+	return nil, false
+}
+
+// login sets the "user" cookie to the form's username and redirects to its next, or to the list.
+func login(app *goal.App[*Site]) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimSpace(r.FormValue("username"))
+		if name == "" {
+			http.Error(w, "a username is required", http.StatusBadRequest)
+			return
+		}
+		http.SetCookie(w, &http.Cookie{Name: "user", Value: name, Path: app.Path("/"), HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+		to := app.Path("/games/")
+		if next := r.FormValue("next"); isLocalPath(next) {
+			to = next
+		}
+		http.Redirect(w, r, to, http.StatusSeeOther)
+	}
+}
+
+// logout clears the "user" cookie and redirects to ?to=, or to the list. goapplib's header posts
+// here, since oneauth serves logout as POST only.
+func logout(app *goal.App[*Site]) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		http.SetCookie(w, &http.Cookie{Name: "user", Path: app.Path("/"), MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
+		to := app.Path("/games/")
+		if next := r.URL.Query().Get("to"); isLocalPath(next) {
+			to = next
+		}
+		http.Redirect(w, r, to, http.StatusSeeOther)
+	}
+}
+
+// createGame adds the form's game and redirects to its page. Someone who isn't logged in is sent to
+// log in, and back to the new game form after.
+func createGame(app *goal.App[*Site]) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if app.Context.Auth.GetLoggedInUserId(r) == "" {
+			http.Redirect(w, r, app.Path("/login")+"?next="+url.QueryEscape(app.Path("/games/new")), http.StatusSeeOther)
+			return
+		}
+		name := strings.TrimSpace(r.FormValue("name"))
+		if name == "" {
+			http.Error(w, "a name is required", http.StatusBadRequest)
+			return
+		}
+		g := app.Context.Store.Add(name)
+		http.Redirect(w, r, app.Path("/games/"+g.ID), http.StatusSeeOther)
+	}
+}
+
+// isLocalPath reports whether p is a path on this site, so a ?next= can't send someone to another
+// host. "//host" and "/\host" are other hosts to a browser.
+func isLocalPath(p string) bool {
+	return strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "//") && !strings.HasPrefix(p, "/\\")
 }
 
 // deleteGame is a plain handler beside the pages: no view and no template.
