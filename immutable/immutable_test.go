@@ -6,12 +6,15 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
 	"github.com/andybalholm/brotli"
 	"github.com/klauspost/compress/zstd"
+	"github.com/panyam/goapplib/compress"
 )
 
 const timingHeader = "X-Timing"
@@ -219,4 +222,58 @@ func TestHeldCountsWhatTheCacheKeeps(t *testing.T) {
 	if b, e := c.Held(); b != 6 || e != 1 {
 		t.Errorf("an answer not marked immutable changed the cache to %d bytes in %d answers", b, e)
 	}
+}
+
+// countingBrotli counts the encoders the cache sets up.
+func countingBrotli(made *atomic.Int32) Encoder {
+	br := Brotli(5, 0)
+	return Encoder{Name: "br", NewWriter: func(dst io.Writer) (compress.Writer, error) {
+		made.Add(1)
+		return br.NewWriter(dst)
+	}}
+}
+
+// Twenty answers kept at once share the cache's one-worker stage, so their brotli copies set up one
+// encoder between them rather than one each (#314).
+func TestTheCacheCompressesItsCopiesThroughOneReusedEncoder(t *testing.T) {
+	var runs, background, made atomic.Int32
+	c := New(Options{MaxBytes: 1 << 26, Encoders: []Encoder{countingBrotli(&made)}})
+	h := c.Wrap(layersLike(layersBody, &runs, &background))
+	var asks sync.WaitGroup
+	for i := range 20 {
+		asks.Go(func() { getWith(h, "/layers?k="+strconv.Itoa(i), browser) })
+	}
+	asks.Wait()
+	c.Wait()
+	if made.Load() != 1 {
+		t.Errorf("20 kept answers set up %d brotli encoders, want 1", made.Load())
+	}
+	for i := range 20 {
+		if enc := getWith(h, "/layers?k="+strconv.Itoa(i), browser).Header().Get("Content-Encoding"); enc != "br" {
+			t.Errorf("answer %d went out as %q on its second ask, want br", i, enc)
+		}
+	}
+}
+
+// A cache given a Stage compresses with the stage's encoders, and its copies count in the stage's
+// encoders made.
+func TestTheCacheCompressesOnAStageItIsGiven(t *testing.T) {
+	var runs, background atomic.Int32
+	stage := compress.NewStage(compress.StageOptions{Workers: 1, Encoders: []Encoder{Zstd(3)}})
+	c := New(Options{MaxBytes: 1 << 24, Stage: stage})
+	h := c.Wrap(layersLike(layersBody, &runs, &background))
+	getWith(h, "/layers", browser)
+	c.Wait()
+	if enc := getWith(h, "/layers", browser).Header().Get("Content-Encoding"); enc != "zstd" {
+		t.Errorf("the second answer went out as %q, want the stage's zstd", enc)
+	}
+	if st := stage.Stats(); st.Made != 1 {
+		t.Errorf("the stage made %d encoders for the cache's one copy, want 1", st.Made)
+	}
+	defer func() {
+		if recover() == nil {
+			t.Error("New with both Encoders and a Stage didn't panic")
+		}
+	}()
+	New(Options{MaxBytes: 1 << 20, Stage: stage, Encoders: []Encoder{Gzip(1)}})
 }
