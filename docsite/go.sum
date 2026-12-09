@@ -49,10 +49,10 @@ github.com/panyam/gocurrent v0.1.5 h1:vTS/D8XWq3+tK8fo6ljufbXeiF+9bSMWS8VuIDUqT8
 github.com/panyam/gocurrent v0.1.5/go.mod h1:456+JKFMjKaVYkAk6zeqPE+5NYjnvgg9CwMLDcaXKS4=
 github.com/panyam/goutils v0.1.17 h1:zHyDnNJKnDNu8ph2GJkrmEwdGY7xTRSyGPJe2xD6fHA=
 github.com/panyam/goutils v0.1.17/go.mod h1:MyqYmsQontfyecNECIJzUIuI2Lpv7b/tkUvomL9XUWE=
-github.com/panyam/oneauth v0.4.0 h1:Ua8ffmUn8jayT4dd6VZw9gGdzg28g1a+ssJ4vmCsFec=
-github.com/panyam/oneauth v0.4.0/go.mod h1:WgM6Qm2nn6qkxbxw3N9G3heSMlQVr+lFinn/vqwUNz4=
-github.com/panyam/oneauth/oauth2 v0.4.0 h1:tORre1vKlNIjX4j+5aponKVfXUc+ZRz1BOdYBXDV844=
-github.com/panyam/oneauth/oauth2 v0.4.0/go.mod h1:NF4xi8A1VsF/kkZio5LmDe+rkChulRL+E/iMf3zzGFs=
+github.com/panyam/oneauth v0.4.1 h1:+huIDO6J9EZhMOqCjG9+CUFhFiGBttQ9yMW4E7J0UlQ=
+github.com/panyam/oneauth v0.4.1/go.mod h1:WgM6Qm2nn6qkxbxw3N9G3heSMlQVr+lFinn/vqwUNz4=
+github.com/panyam/oneauth/oauth2 v0.4.1 h1:MgGu1HR8JHo5GBmsuM7sy2IA7zWS1t5sqV5j4DFxGxg=
+github.com/panyam/oneauth/oauth2 v0.4.1/go.mod h1:ry+Lx9LDFS/qwnaIrB7TKJDJZR0zAL8j/cCLrxsjUHc=
 github.com/panyam/s3gen v0.1.11 h1:HJ0OSQQxH84mOxSESmMO8lVH5ugsJleTHI7jFEgE2hc=
 github.com/panyam/s3gen v0.1.11/go.mod h1:kOgQUiPG9qJ60LqBelr7tVr0NMl/Qv/vSonrgFultBA=
 github.com/panyam/servicekit v0.2.10 h1:cMtjl5e+UoooXeBy4nTEBmBHoVKVmmxxpnZ1rz0ihbY=

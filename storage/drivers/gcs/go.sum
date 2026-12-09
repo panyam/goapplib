@@ -129,10 +129,10 @@ github.com/minio/minio-go/v7 v7.3.0 h1:HM4pFCSQq/TK+j0/zmorSh5ddh81iDgRgU0BG0Vz/
 github.com/minio/minio-go/v7 v7.3.0/go.mod h1:KUPWdecEO1LWyUz+sTGXAuf2jZHrPh5fCsRH86QbPfk=
 github.com/panyam/goutils v0.1.17 h1:zHyDnNJKnDNu8ph2GJkrmEwdGY7xTRSyGPJe2xD6fHA=
 github.com/panyam/goutils v0.1.17/go.mod h1:MyqYmsQontfyecNECIJzUIuI2Lpv7b/tkUvomL9XUWE=
-github.com/panyam/oneauth v0.4.0 h1:Ua8ffmUn8jayT4dd6VZw9gGdzg28g1a+ssJ4vmCsFec=
-github.com/panyam/oneauth v0.4.0/go.mod h1:WgM6Qm2nn6qkxbxw3N9G3heSMlQVr+lFinn/vqwUNz4=
-github.com/panyam/oneauth/oauth2 v0.4.0 h1:tORre1vKlNIjX4j+5aponKVfXUc+ZRz1BOdYBXDV844=
-github.com/panyam/oneauth/oauth2 v0.4.0/go.mod h1:NF4xi8A1VsF/kkZio5LmDe+rkChulRL+E/iMf3zzGFs=
+github.com/panyam/oneauth v0.4.1 h1:+huIDO6J9EZhMOqCjG9+CUFhFiGBttQ9yMW4E7J0UlQ=
+github.com/panyam/oneauth v0.4.1/go.mod h1:WgM6Qm2nn6qkxbxw3N9G3heSMlQVr+lFinn/vqwUNz4=
+github.com/panyam/oneauth/oauth2 v0.4.1 h1:MgGu1HR8JHo5GBmsuM7sy2IA7zWS1t5sqV5j4DFxGxg=
+github.com/panyam/oneauth/oauth2 v0.4.1/go.mod h1:ry+Lx9LDFS/qwnaIrB7TKJDJZR0zAL8j/cCLrxsjUHc=
 github.com/philhofer/fwd v1.2.0 h1:e6DnBTl7vGY+Gz322/ASL4Gyp1FspeMvx1RNDoToZuM=
 github.com/philhofer/fwd v1.2.0/go.mod h1:RqIHx9QI14HlwKwm98g9Re5prTQ6LdeRQn+gXJFxsJM=
 github.com/pkg/xattr v0.4.12 h1:rRTkSyFNTRElv6pkA3zpjHpQ90p/OdHQC1GmGh1aTjM=
