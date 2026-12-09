@@ -277,3 +277,39 @@ func TestTheCacheCompressesOnAStageItIsGiven(t *testing.T) {
 	}()
 	New(Options{MaxBytes: 1 << 20, Stage: stage, Encoders: []Encoder{Gzip(1)}})
 }
+
+// A cache given a Stage and Encodings offers only the encodings it names, so a host can keep its own
+// encoders on the stage, such as a slower brotli for another kind of copy, without the cache sending
+// them. A name the stage lacks panics.
+func TestTheCacheOffersOnlyTheStageEncodingsItNames(t *testing.T) {
+	var runs, background atomic.Int32
+	other := Brotli(1, 0)
+	other.Name = "br-other"
+	stage := compress.NewStage(compress.StageOptions{Workers: 1, Encoders: []Encoder{other, Brotli(5, 0)}})
+	c := New(Options{MaxBytes: 1 << 24, Stage: stage, Encodings: []string{"br"}})
+	h := c.Wrap(layersLike(layersBody, &runs, &background))
+	getWith(h, "/layers", "br-other, br, gzip")
+	c.Wait()
+	if enc := getWith(h, "/layers", "br-other, br, gzip").Header().Get("Content-Encoding"); enc != "br" {
+		t.Errorf("the second answer went out as %q, want br, the one encoding the cache names", enc)
+	}
+	if enc := getWith(h, "/layers", "br-other").Header().Get("Content-Encoding"); enc == "br-other" {
+		t.Error("a caller taking only br-other got it, though the cache doesn't name it")
+	}
+	defer func() {
+		if recover() == nil {
+			t.Error("New with an encoding the stage lacks didn't panic")
+		}
+	}()
+	New(Options{MaxBytes: 1 << 20, Stage: stage, Encodings: []string{"zstd"}})
+}
+
+// Encodings names a Stage's encoders, so New panics on it without one.
+func TestNewPanicsOnEncodingsWithoutAStage(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("New with Encodings and no Stage didn't panic")
+		}
+	}()
+	New(Options{MaxBytes: 1 << 20, Encodings: []string{"br"}})
+}

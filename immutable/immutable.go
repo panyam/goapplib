@@ -19,6 +19,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 
@@ -55,6 +56,15 @@ type Options struct {
 	// host passes one to share its workers, and so its memory bound, with its other copies. New
 	// panics when both Stage and Encoders are set.
 	Stage *compress.Stage
+	// Encodings names which of Stage's encoders the cache offers, strongest first. A request gets
+	// the first its Accept-Encoding allows, and the name goes out as the Content-Encoding. Empty
+	// offers all of Stage's, in the stage's order. A host names them when it keeps other encoders on
+	// the same stage for its own copies, such as a slower brotli under a name of its own, so the
+	// cache shares the stage's bound and never sends those. A worker that takes jobs naming two
+	// encoders in turn drops one and sets up the other each time, so the bound holds, and the setup
+	// is paid again per swap. New panics when Encodings is set without Stage, or names an encoder
+	// Stage lacks.
+	Encodings []string
 	// DropHeaders names response headers that describe one request alone, such as a timing
 	// breakdown. The cache keeps an answer without them.
 	DropHeaders []string
@@ -97,6 +107,8 @@ func New(opts Options) *Cache {
 	switch {
 	case opts.Stage != nil && len(opts.Encoders) > 0:
 		panic("immutable: New takes Encoders or a Stage, not both")
+	case len(opts.Encodings) > 0 && opts.Stage == nil:
+		panic("immutable: New takes Encodings only with a Stage")
 	case opts.Stage != nil:
 		c.stage = opts.Stage
 	case len(opts.Encoders) > 0:
@@ -105,7 +117,23 @@ func New(opts Options) *Cache {
 	if c.stage != nil {
 		c.encoders = c.stage.Encoders()
 	}
+	if len(opts.Encodings) > 0 {
+		c.encoders = pickEncoders(c.encoders, opts.Encodings)
+	}
 	return c
+}
+
+// pickEncoders returns the encoders names names, in that order, and panics on a name have lacks.
+func pickEncoders(have []Encoder, names []string) []Encoder {
+	out := make([]Encoder, 0, len(names))
+	for _, n := range names {
+		i := slices.IndexFunc(have, func(e Encoder) bool { return e.Name == n })
+		if i < 0 {
+			panic("immutable: New's Encodings names " + n + ", which the Stage lacks")
+		}
+		out = append(out, have[i])
+	}
+	return out
 }
 
 // backgroundKey marks a request the cache makes for itself.
