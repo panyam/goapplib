@@ -3,64 +3,43 @@
 // URL names the answer's content, and the handler sets "Cache-Control: max-age=31536000, immutable".
 // The next caller asking for the same URL gets the bytes from memory.
 //
-// A kept answer is compressed once more in the background, with the first of Options.Encoders that
-// the request accepts. That compression runs once per answer, so it can afford brotli or zstd at a
-// high level. The first caller still gets the handler's own answer at once, so it never waits on the
+// A kept answer is compressed once more in the background, with the first of the cache's encoders
+// that the request accepts. That compression runs once per answer, so it can afford brotli or zstd
+// at a high level. It runs on a compress.Stage, so the cache holds at most the stage's workers'
+// encoders however many answers it keeps at once. The first caller still gets the handler's own answer at once, so it never waits on the
 // strong encoder. An answer the handler doesn't mark immutable passes through untouched, on the
 // handler's own compression.
 package immutable
 
 import (
 	"bytes"
-	"compress/gzip"
 	"container/list"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 
-	"github.com/andybalholm/brotli"
-	"github.com/klauspost/compress/zstd"
+	"github.com/panyam/goapplib/compress"
 	"github.com/panyam/goapplib/internal/acceptenc"
 )
 
-// An Encoder compresses a kept answer for one Content-Encoding.
-type Encoder struct {
-	// Name is the Content-Encoding token, such as "br", and the name the request's Accept-Encoding
-	// must allow.
-	Name string
-	// NewWriter returns a writer that compresses into dst. The cache closes it when the answer is
-	// written.
-	NewWriter func(dst io.Writer) (io.WriteCloser, error)
-}
+// An Encoder compresses a kept answer for one Content-Encoding. Its Name is also the name the
+// request's Accept-Encoding must allow.
+type Encoder = compress.Encoder
 
-// Brotli compresses at quality, from 0 to 11. agni measured quality 5 on a 7.5 MB answer at 2.5 MB
-// in 168 ms, and quality 9 at the same size in 644 ms.
-func Brotli(quality int) Encoder {
-	return Encoder{Name: "br", NewWriter: func(dst io.Writer) (io.WriteCloser, error) {
-		return brotli.NewWriterLevel(dst, quality), nil
-	}}
-}
+// Brotli is compress.Brotli: quality from 0 to 11, and a window of 2^lgwin bytes, 0 for brotli's own
+// pick.
+func Brotli(quality, lgwin int) Encoder { return compress.Brotli(quality, lgwin) }
 
-// Zstd compresses at level, on zstd's own scale from 1 to 22. klauspost/compress maps it to the
-// nearest of its four speeds.
-func Zstd(level int) Encoder {
-	return Encoder{Name: "zstd", NewWriter: func(dst io.Writer) (io.WriteCloser, error) {
-		return zstd.NewWriter(dst, zstd.WithEncoderLevel(zstd.EncoderLevelFromZstd(level)))
-	}}
-}
+// Zstd is compress.Zstd.
+func Zstd(level int) Encoder { return compress.Zstd(level) }
 
-// Gzip compresses at level, as compress/gzip takes it. It suits a cache whose handler sends gzip at
-// its fastest level, so a client taking only gzip gets a smaller copy from the second ask on.
-func Gzip(level int) Encoder {
-	return Encoder{Name: "gzip", NewWriter: func(dst io.Writer) (io.WriteCloser, error) {
-		return gzip.NewWriterLevel(dst, level)
-	}}
-}
+// Gzip is compress.Gzip. It suits a cache whose handler sends gzip at its fastest level, so a client
+// taking only gzip gets a smaller copy from the second ask on.
+func Gzip(level int) Encoder { return compress.Gzip(level) }
 
 // Options configures a Cache.
 type Options struct {
@@ -69,8 +48,13 @@ type Options struct {
 	// below.
 	MaxBytes int64
 	// Encoders lists the encodings to compress kept answers with, strongest first. A request gets the
-	// first one its Accept-Encoding allows. With none, the cache keeps only the handler's own bytes.
+	// first one its Accept-Encoding allows. New compresses them on a Stage of one worker. With none,
+	// and no Stage, the cache keeps only the handler's own bytes.
 	Encoders []Encoder
+	// Stage compresses kept answers with its own encoders, strongest first, in place of Encoders. A
+	// host passes one to share its workers, and so its memory bound, with its other copies. New
+	// panics when both Stage and Encoders are set.
+	Stage *compress.Stage
 	// DropHeaders names response headers that describe one request alone, such as a timing
 	// breakdown. The cache keeps an answer without them.
 	DropHeaders []string
@@ -84,7 +68,9 @@ type Options struct {
 // would answer differently, or refuse. Only a GET answered 200 with "immutable" in its
 // Cache-Control is kept.
 type Cache struct {
-	opts Options
+	opts     Options
+	stage    *compress.Stage
+	encoders []Encoder
 
 	mu    sync.Mutex
 	idle  *sync.Cond
@@ -108,6 +94,17 @@ func New(opts Options) *Cache {
 	}
 	c := &Cache{opts: opts, order: list.New(), byKey: map[string]*list.Element{}, compressing: map[string]bool{}}
 	c.idle = sync.NewCond(&c.mu)
+	switch {
+	case opts.Stage != nil && len(opts.Encoders) > 0:
+		panic("immutable: New takes Encoders or a Stage, not both")
+	case opts.Stage != nil:
+		c.stage = opts.Stage
+	case len(opts.Encoders) > 0:
+		c.stage = compress.NewStage(compress.StageOptions{Workers: 1, Encoders: opts.Encoders})
+	}
+	if c.stage != nil {
+		c.encoders = c.stage.Encoders()
+	}
 	return c
 }
 
@@ -123,14 +120,14 @@ func IsBackground(ctx context.Context) bool {
 }
 
 // Wrap answers a GET from the cache, or asks next and keeps its answer when next marked it
-// immutable. The first caller that accepts one of Options.Encoders gets next's own answer, and its
+// immutable. The first caller that accepts one of the cache's encoders gets next's own answer, and its
 // encoded copy is compressed in the background for the callers after it.
 //
 // The background compression asks next again, with the caller's request less its Accept-Encoding,
 // so next answers plain. It is kept only if next answers 200, plain and immutable again.
 func (c *Cache) Wrap(next http.Handler) http.Handler {
-	names := make([]string, len(c.opts.Encoders))
-	for i, e := range c.opts.Encoders {
+	names := make([]string, len(c.encoders))
+	for i, e := range c.encoders {
 		names[i] = e.Name
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -142,9 +139,9 @@ func (c *Cache) Wrap(next http.Handler) http.Handler {
 		var enc *Encoder
 		encKey := ""
 		if allowed := acceptenc.Allowed(r.Header.Get("Accept-Encoding"), names); len(allowed) > 0 {
-			for i := range c.opts.Encoders {
-				if c.opts.Encoders[i].Name == allowed[0] {
-					enc = &c.opts.Encoders[i]
+			for i := range c.encoders {
+				if c.encoders[i].Name == allowed[0] {
+					enc = &c.encoders[i]
 					break
 				}
 			}
@@ -212,7 +209,8 @@ func serve(w http.ResponseWriter, e *entry) {
 	_, _ = w.Write(e.body)
 }
 
-// compressLater compresses r's answer with enc in the background and keeps it under encKey. It does
+// compressLater compresses r's answer with enc on the cache's stage in the background, and keeps it
+// under encKey. The handler's plain answer waits in memory until a worker is free. It does
 // nothing when enc is nil, when the copy is kept already, or when another request is compressing it.
 func (c *Cache) compressLater(enc *Encoder, encKey string, r *http.Request, next http.Handler) {
 	if enc == nil || c.get(encKey) != nil || !c.start(encKey) {
@@ -228,12 +226,8 @@ func (c *Cache) compressLater(enc *Encoder, encKey string, r *http.Request, next
 		if res.StatusCode != http.StatusOK || res.Header.Get("Content-Encoding") != "" || !isImmutable(res.Header) {
 			return
 		}
-		var b bytes.Buffer
-		cw, err := enc.NewWriter(&b)
+		body, err := c.stage.Compress(context.Background(), enc.Name, rec.Body.Bytes())
 		if err != nil {
-			return
-		}
-		if _, err := cw.Write(rec.Body.Bytes()); err != nil || cw.Close() != nil {
 			return
 		}
 		h := c.keptHeader(res.Header)
@@ -242,7 +236,7 @@ func (c *Cache) compressLater(enc *Encoder, encKey string, r *http.Request, next
 		if !strings.Contains(strings.Join(h.Values("Vary"), ","), "Accept-Encoding") {
 			h.Add("Vary", "Accept-Encoding")
 		}
-		c.put(&entry{key: encKey, header: h, body: b.Bytes()})
+		c.put(&entry{key: encKey, header: h, body: body})
 	}()
 }
 

@@ -1,6 +1,6 @@
 ---
 title: "Compressed answers"
-description: "Serving files precompressed with brotli, zstd or gzip, and keeping immutable Connect answers compressed once with the strongest encoding a caller accepts."
+description: "Serving files precompressed with brotli, zstd or gzip, keeping immutable Connect answers compressed once with the strongest encoding a caller accepts, and bounding the encoders' memory with a compression stage."
 ---
 
 Picture a page that loads a 25 MB `app.wasm`, then asks a Connect service for a board's 7.6 MB of layers. A build step can compress the wasm ahead of time. The layers can't be compressed until someone asks for them, but their URL names their content, so the bytes never change once they're built. goapplib has a piece for each case. Both came from agni (agni#2040, agni#2044, agni#2159).
@@ -42,7 +42,7 @@ An app that wants plain bytes for some requests deletes their Accept-Encoding be
 ```go
 cache := immutable.New(immutable.Options{
 	MaxBytes:    256 << 20,
-	Encoders:    []immutable.Encoder{immutable.Brotli(5), immutable.Gzip(gzip.BestCompression)},
+	Encoders:    []immutable.Encoder{immutable.Brotli(5, 0), immutable.Gzip(gzip.BestCompression)},
 	DropHeaders: []string{"X-Timing"},
 })
 path, h := webapiconnect.NewDesignViewServiceHandler(svc, connect.WithCompression("gzip", ...))
@@ -64,3 +64,27 @@ The first caller never waits on the strong encoder:
 3. Every later ask that accepts that encoding gets the strong copy.
 
 On agni's Jetson board, 7.5 MB of layers took 3.3 MB at gzip level 1 and 2.5 MB at brotli quality 5, which took 168 ms to compress. Listing `Gzip` after the strong encoders gives a client that takes gzip alone a smaller copy from its second ask on. `Cache.Wait` blocks until no background compression runs, for a test or a shutdown.
+
+`immutable.Brotli(quality, lgwin)` takes brotli's window as well, as 2^lgwin bytes from 10 to 24. An lgwin of 0 lets brotli pick, which is 4 MB from quality 2 up. The cache compresses its copies on a one-worker compression stage, described below. A host that writes copies of its own passes one stage as `Options.Stage` in place of `Encoders`, so the cache and the host share one bound.
+
+## The compression stage
+
+Say a server writes a brotli copy of each of 30 parts of a 40 MB board while a dozen callers ask for new immutable answers. A brotli encoder at quality 5 with the 4 MB window sets up about 40 MB for a large input. On agni's pour board, a fresh encoder per part, four at once, allocated 2.4 GB and lifted the server's peak from 443 to about 670 MiB (agni issue 2258).
+
+`compress.NewStage` runs a fixed number of workers. Each worker sets up one encoder, and it resets that encoder for the next job of the same encoding:
+
+```go
+stage := compress.NewStage(compress.StageOptions{
+	Workers:  1,
+	Encoders: []compress.Encoder{compress.Brotli(5, 20), compress.Gzip(gzip.BestCompression)},
+})
+out, err := stage.Compress(ctx, "br", part)     // the bytes
+err = stage.CompressTo(ctx, "br", part, file)   // or a stream into a sink
+cache := immutable.New(immutable.Options{MaxBytes: 256 << 20, Stage: stage})
+```
+
+The stage holds at most `Workers` encoders, however many callers send it jobs. A job that names another encoding makes its worker drop the encoder it holds and set up that one. A worker stops after `Idle` with no job, a second by default, and its encoder goes with it. An idle stage then holds no encoders and no goroutines, so it needs no Close. agni tried a process-wide `sync.Pool` of encoders first. The pool kept each encoder's buffers live between builds, and the live heap and the peak both rose.
+
+The idle spell matters. A build sends a copy, then packs its next part before it sends the next copy, so the queue empties between jobs. A worker that stopped the moment the queue emptied would set up a new encoder for every copy.
+
+A caller waits for a free worker, and gives up when its context ends. Once a worker takes the job, the caller waits for the copy. The memory a deployment sizes is `Workers` times one encoder's footprint, and the encoder's quality and window set that footprint. One reused brotli encoder at quality 5 with the 4 MB window still added about 160 MB to agni's peak on its largest board. An ingest process might run several workers at a high quality, while a serving process runs one at a smaller window. `Stage.Stats` reports the workers alive, the encoders they hold, and the encoders made so far. Made far above `Workers` means the workers seldom reuse theirs.
