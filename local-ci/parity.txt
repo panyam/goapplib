@@ -1,0 +1,5 @@
+# old command -> where it went, or why it's gone
+git config --global core.autocrlf false -> .gitattributes sets eol=lf, so Windows checkouts keep LF without it
+failed="" -> scripts/ci.sh windows: each module is its own step, and step() records the failure
+(cd "$m" && go vet ./... && go test ./...) || failed="$failed $m" -> scripts/ci.sh windows: step "windows-<module>" runs cd $m && go vet ./... && go test ./...
+[ -n "$failed" ]; then echo "failed:$failed"; exit 1; fi -> scripts/ci.sh exits with $failed, after printing each failed step

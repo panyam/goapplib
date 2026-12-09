@@ -174,9 +174,6 @@ jobs:
   windows:
     if: vars.CI_MODE != 'local'
     runs-on: windows-latest
-    defaults:
-      run:
-        shell: bash
     steps:
       # .gitattributes keeps LF in the checkout, since Git for Windows checks files out as CRLF by default.
       - uses: actions/checkout@v4
@@ -188,6 +185,7 @@ jobs:
 
       # go vet and go test in each storage module (scripts/ci.sh).
       - name: Run the storage tests
+        shell: bash
         run: make ci-windows
 
   # Mission #150's exercise: the notes example app over a folder mount and a GitHub mount, against a
