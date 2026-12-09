@@ -1,3 +1,4 @@
+# local-ci: github-only. CodeQL uploads its alerts to GitHub code scanning, on each release.
 name: CodeQL
 
 # Code scanning runs on each published release and by hand. A prerelease skips it.

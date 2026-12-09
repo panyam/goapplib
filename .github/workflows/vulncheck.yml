@@ -1,3 +1,4 @@
+# local-ci: github-only. It runs weekly and on release tags, and files an issue when the scan fails.
 name: vulncheck
 
 # Scans the root module and each published nested module for known vulnerabilities, weekly and on
