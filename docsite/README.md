@@ -13,7 +13,7 @@ make -C docsite test      # build, then the Go tests: templates parse, nav is wi
 make exercise-docsite     # mission #91's exercise: test, then run every page and demo in headless Chromium
 ```
 
-`.github/workflows/docs.yml` runs the exercise on every PR and deploys `dist/` to Pages from `main`.
+`.github/workflows/docs.yml` runs the exercise and deploys `dist/` to Pages on each published release.
 The exercise needs Chromium for playwright-core; locally it uses `~/.cache/ms-playwright`, and
 `pnpm exec playwright-core install chromium` in this directory fetches it.
 

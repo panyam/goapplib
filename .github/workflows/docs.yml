@@ -2,13 +2,11 @@ name: docs
 
 # Builds and checks the documentation site in docsite/ and publishes it to GitHub Pages
 # (https://panyam.github.io/goapplib/). The repo's Pages source is "GitHub Actions".
+# It runs on each published release and by hand. A prerelease skips it.
 
 on:
-  push:
-    branches: [main]
-  # The build and the exercise run on every PR, since the demos bundle tsappkit from the repo and a
-  # change there can break one. Only main deploys.
-  pull_request:
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -18,6 +16,7 @@ permissions:
 
 jobs:
   build:
+    if: ${{ github.event_name != 'release' || !github.event.release.prerelease }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -56,7 +55,6 @@ jobs:
 
   deploy:
     needs: build
-    if: github.event_name != 'pull_request'
     concurrency:
       group: pages
       cancel-in-progress: false
