@@ -174,6 +174,35 @@ jobs:
       - name: Run the azblob tests against Azurite
         run: make test-azurite
 
+  # The storage modules' Go tests on Windows, where fs.FileInfo has no link count, renames over an
+  # open file fail, and paths use backslashes (#324). Tests that need a service skip themselves.
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Keep LF in testdata, since Git for Windows checks files out as CRLF by default.
+      - run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: storage/go.mod
+          cache-dependency-path: storage/**/go.sum
+
+      # Runs every module before failing, so one run shows each module that breaks.
+      - name: Run the storage tests
+        run: |
+          failed=""
+          for m in $(scripts/go-modules.sh | grep '^storage'); do
+            echo "::group::$m"
+            (cd "$m" && go vet ./... && go test ./...) || failed="$failed $m"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then echo "failed:$failed"; exit 1; fi
+
   # Mission #150's exercise: the notes example app over a folder mount and a GitHub mount, against a
   # fake GitHub. Go only, so no Chromium.
   exercise-storage:
