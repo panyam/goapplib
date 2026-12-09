@@ -12,6 +12,15 @@ import { extname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
+// axe's rules that #302 fixed in the theme. A wider run would report findings nobody has triaged.
+const axeSource = readFileSync(fileURLToPath(import.meta.resolve("axe-core/axe.min.js")), "utf8");
+const axeRules = ["color-contrast", "link-in-text-block"];
+async function axe(frame) {
+  if (!(await frame.evaluate(() => "axe" in window))) await frame.evaluate(axeSource);
+  const found = await frame.evaluate((rules) => window.axe.run(document, { runOnly: { type: "rule", values: rules } }), axeRules);
+  return found.violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target.join(" ")}`));
+}
+
 const pending = {
 };
 
@@ -85,8 +94,14 @@ try {
       }
       await page.screenshot({ path: `${shots}${path.slice(prefix.length + 1).replaceAll("/", "_") || "index_"}${name}.png` });
       check(`demo:${name}`, state === "ready", `on ${path}: ${state}`);
+      if (state === "ready") {
+        const found = await axe(frame);
+        check(`axe:demo:${name}`, found.length === 0, `on ${path}: ${found.join("; ") || "clean"}`);
+      }
     }
     page.off("pageerror", onError);
+    const found = await axe(page.mainFrame());
+    check(`axe:${path.slice(prefix.length + 1, -1) || "index"}`, found.length === 0, found.join("; ") || "clean");
     check(`page:${path.slice(prefix.length + 1, -1) || "index"}`, res.ok() && errors.length === 0, `HTTP ${res.status()}${errors.length ? `, errors: ${errors.join("; ")}` : ""}`);
   }
 } finally {
