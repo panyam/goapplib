@@ -201,11 +201,14 @@ func (c *Cached) Link(h Hash, to string) error {
 	return c.local.Link(h, to)
 }
 
-// fill makes sure the local Dir holds h. The remote's reader checks the hash, so a corrupt blob
+// fill makes sure the local Dir holds h, and marks a copy it already held as read now, for Trim. The remote's reader checks the hash, so a corrupt blob
 // fails the local Put, which then removes its temp file.
 func (c *Cached) fill(ctx context.Context, h Hash) error {
-	if ok, err := c.local.Has(ctx, h); err != nil || ok {
+	if ok, err := c.local.Has(ctx, h); err != nil {
 		return err
+	} else if ok {
+		c.touch(h)
+		return nil
 	}
 	rc, err := c.remote.Open(ctx, h)
 	if err != nil {
