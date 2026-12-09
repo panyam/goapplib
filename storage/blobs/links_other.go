@@ -1,9 +1,12 @@
-//go:build !unix
+//go:build !unix && !windows
 
 package blobs
 
-import "io/fs"
+import (
+	"io/fs"
+	"os"
+)
 
-// linkCount is 1 where the system doesn't report hard links through fs.FileInfo, so Trim may remove
-// a copy a view still links. The view keeps its bytes, and only the space isn't freed.
-func linkCount(fs.FileInfo) uint64 { return 1 }
+// linkCount is 1 where the system reports no hard links, so Trim may remove a copy a view still
+// links. The view keeps its bytes, and only the space isn't freed.
+func linkCount(*os.Root, string, fs.FileInfo) uint64 { return 1 }

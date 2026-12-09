@@ -59,7 +59,7 @@ func (c *Cached) Trim(ctx context.Context, maxBytes int64) (removed int, held in
 		b.size += fi.Size()
 		if !encoded || enc == "" {
 			b.read = fi.ModTime()
-			b.keep = b.keep || linkCount(fi) > 1
+			b.keep = b.keep || linkCount(root, p, fi) > 1
 		}
 		return nil
 	})
