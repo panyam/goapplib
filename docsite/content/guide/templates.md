@@ -3,7 +3,7 @@ title: "Templates and components"
 description: "How a page's template extends goapplib's layout, the template functions, and the components that ship with goapplib."
 ---
 
-goapplib's templates are Go's `html/template`, loaded through [templar](https://github.com/panyam/templar), which adds three directives: `include` to pull in another file, `namespace` to load one under a prefix, and `extend` to copy a template with some of its blocks swapped. Every page here is from `docsite/examples/listing` in goapplib's repo, a list of projects with search, paging and an htmx delete, plus an editor page in a `BorderLayout`. Its tests render each page on every pull request, so the templates on this page are ones that work.
+goapplib's templates are Go's `html/template`, loaded through [templar](https://github.com/panyam/templar), which adds three directives: `include` to pull in another file, `namespace` to load one under a prefix, and `extend` to copy a template with some of its blocks swapped. Every page here is from `docsite/examples/listing` in goapplib's repo, a list of projects with search, paging and an htmx delete, plus an editor page in a `BorderLayout`. Its tests render each page on every pull request, so the templates on this page are ones that work. The [htmx]({{.Site.PathPrefix}}/guide/htmx/) page runs it live.
 
 ## Extending BasePage
 
@@ -23,6 +23,7 @@ It has to be done this way, which is a bit roundabout the first time. Including 
 
 `goapplib.SetupTemplates` adds `goapplib.DefaultFuncMap()`:
 
+- `path` adds the app's `PathPrefix` to a root-relative URL (`{{`{{ path "/login" }}`}}`). See [Mounting under a prefix]({{.Site.PathPrefix}}/guide/routing/#mounting-under-a-prefix). `App.RenderTemplate` supplies it, and outside an `App` it returns its argument.
 - `safeHTML`, `safeHTMLAttr`, `safeJS` and `safeURL` mark a value as trusted, so `html/template` doesn't escape it.
 - `default` falls back when a value is nil or an empty string, with the fallback first (`{{`{{ default "entity-grid" .ContainerId }}`}}`, or `{{`{{ .ContainerId | default "entity-grid" }}`}}`). `dict` and `list` build a map or a slice in a template (`(dict "ContentId" "canvas")`).
 - `add` and `sub` are integer arithmetic, which goapplib's own `Pagination` and `SearchFilter` need. They arrived in v0.7.2, and before that those two components failed to render with only goapplib's functions.

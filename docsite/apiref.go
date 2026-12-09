@@ -27,6 +27,7 @@ type apiPackage struct {
 var apiPackages = []apiPackage{
 	{"", "github.com/panyam/goapplib", "goapplib"},
 	{"page", "github.com/panyam/goapplib/page", "page"},
+	{"templates", "github.com/panyam/goapplib/templates", "templates"},
 	{"wasmhost", "github.com/panyam/goapplib/wasmhost", "wasmhost"},
 	{"wasmhost/httphost", "github.com/panyam/goapplib/wasmhost/httphost", "httphost"},
 	{"immutable", "github.com/panyam/goapplib/immutable", "immutable"},

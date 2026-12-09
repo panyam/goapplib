@@ -81,3 +81,29 @@ func TestDeleteRemovesAGame(t *testing.T) {
 		}
 	}
 }
+
+// Mounted under a prefix, as the docsite's live demo mounts it, the list links each game under the
+// prefix, a game's delete button targets it, and the delete redirects back under it.
+func TestTheGamesWorkUnderAPathPrefix(t *testing.T) {
+	site := &Site{Name: "Games", Store: NewStore(Game{"1", "Chess"}, Game{"2", "Go"}), Auth: CookieAuth{}}
+	app := goal.NewApp(site, Templates())
+	app.PathPrefix = "/demo/app"
+	h := http.StripPrefix("/demo/app", NewHandler(app))
+
+	_, _, list := do(h, "GET", "/demo/app/games/", "")
+	for _, want := range []string{`href="/demo/app/games/1"`, `href="/demo/app/games/"`} {
+		if !strings.Contains(list, want) {
+			t.Errorf("list under a prefix is missing %s", want)
+		}
+	}
+	_, _, game := do(h, "GET", "/demo/app/games/1", "")
+	if !strings.Contains(game, `hx-delete="/demo/app/games/1"`) {
+		t.Errorf("game page under a prefix has no delete for /demo/app/games/1")
+	}
+	if code, loc, _ := do(h, "DELETE", "/demo/app/games/1", ""); code != 303 || loc != "/demo/app/games/" {
+		t.Errorf("DELETE under a prefix: %d to %q", code, loc)
+	}
+	if code, loc, _ := do(h, "GET", "/demo/app/games/new", ""); code != 302 || loc != "/demo/app/login?next=%2Fdemo%2Fapp%2Fgames%2Fnew" {
+		t.Errorf("GET /games/new under a prefix: %d to %q", code, loc)
+	}
+}

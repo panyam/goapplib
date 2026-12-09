@@ -64,6 +64,17 @@ for (const name of readdirSync("demos").filter((n) => !n.startsWith("_"))) {
     }
   }
 
+  // A live example app (sw.ts, #147) also gets its service worker, which keeps one URL across builds,
+  // since the browser checks that URL for updates, plus the htmx and the Tailwind stylesheet that
+  // goapplib's BasePage asks for.
+  if (existsSync(`demos/${name}/sw.ts`)) {
+    await build({ entryPoints: [`demos/${name}/sw.ts`], bundle: true, format: "iife", outfile: `${dir}/sw.js`, logLevel: "warning" });
+    copyFileSync(here("node_modules/htmx.org/dist/htmx.min.js"), `${dir}/htmx.min.js`);
+    execFileSync(here("node_modules/.bin/tailwindcss"), [
+      "-c", "demos/_goalapp/tailwind.config.cjs", "-i", "demos/_goalapp/tailwind.css", "-o", `${dir}/tailwind.css`, "--minify",
+    ], { stdio: ["ignore", "ignore", "inherit"] });
+  }
+
   const islands = existsSync(`demos/${name}/page`);
   const result = await build({
     entryPoints: [`demos/${name}/main.ts`],

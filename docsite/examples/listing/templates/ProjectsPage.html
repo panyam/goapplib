@@ -3,10 +3,12 @@
 {{# include "components/Pagination.html" #}}
 
 {{ define "Results" }}
-<div id="results">
+{{#/* EntityListing's search box swaps its answer into the grid. hx-select, which the box inherits,
+  takes only the cards from Results, and hx-select-oob swaps the count and the pager by their ids. */#}}
+<div id="results" hx-select="#entity-grid > *" hx-select-oob="#project-count,#pager">
   <p id="project-count">{{ .TotalCount }} projects</p>
   {{ template "EL:EntityListing" .Listing }}
-  {{ template "Pagination" . }}
+  <nav id="pager">{{ template "Pagination" . }}</nav>
 </div>
 {{ end }}
 

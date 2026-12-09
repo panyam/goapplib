@@ -120,7 +120,7 @@ or namespace it and extend BaseProfilePage to replace any Profile* block. -->
             <p class="text-sm text-gray-600 dark:text-gray-400 mb-3">
                 Please verify your email address to enable all features.
             </p>
-            <form action="/auth/resend-verification" method="POST">
+            <form action="{{ path "/auth/resend-verification" }}" method="POST">
                 <input type="hidden" name="email" value="{{.Email}}">
                 <button type="submit"
                         class="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-lg text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 dark:focus:ring-offset-gray-800 transition-colors">
@@ -215,7 +215,7 @@ or namespace it and extend BaseProfilePage to replace any Profile* block. -->
     </h2>
 
     <div class="flex flex-wrap gap-3">
-        <form method="POST" action="/auth/logout?to=/">
+        <form method="POST" action="{{ printf "%s?to=%s" (path "/auth/logout") (path "/") }}">
             {{ template "LogoutCsrfField" .Header }}
             <button type="submit"
                class="inline-flex items-center px-4 py-2 border border-red-300 dark:border-red-600 text-sm font-medium rounded-lg text-red-700 dark:text-red-400 bg-white dark:bg-gray-800 hover:bg-red-50 dark:hover:bg-red-900/20 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500 dark:focus:ring-offset-gray-800 transition-colors">
