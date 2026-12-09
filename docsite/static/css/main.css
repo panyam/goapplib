@@ -267,13 +267,18 @@ body {
     margin-bottom: 1rem;
 }
 
-.content a {
+/* Links in running text are underlined: color alone doesn't tell them apart from the text around
+   them (axe's link-in-text-block, #302). :where keeps this at one class, so a link styled as a
+   button or card (.btn, .section-card) keeps its own decoration. */
+.content :where(a) {
     color: var(--link-color);
-    text-decoration: none;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.15em;
 }
 
-.content a:hover {
-    text-decoration: underline;
+.content :where(a):hover {
+    text-decoration-thickness: 2px;
 }
 
 .lead {
@@ -441,6 +446,9 @@ pre code {
 
 .footer-section a {
     color: #cbd5e0;
+}
+
+.footer-section li a {
     text-decoration: none;
 }
 
@@ -1468,7 +1476,7 @@ pre code {
     text-align: right;
     padding: 1rem 0.75rem;
     margin: 0;
-    color: #636d7a;
+    color: #8b949e;
     background-color: #1b1f24;
     border-right: 1px solid rgba(255, 255, 255, 0.06);
     user-select: none;
@@ -1522,18 +1530,17 @@ pre code {
     font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
     font-size: 0.72rem;
     line-height: 1;
-    color: #cbd5e1;
+    color: #a3aab3;
     background-color: rgba(255, 255, 255, 0.08);
     border: 1px solid rgba(255, 255, 255, 0.14);
     border-radius: 4px;
     cursor: pointer;
-    opacity: 0.55;
     transition: opacity 0.15s ease, background-color 0.15s ease, color 0.15s ease;
 }
 
 .code-block:hover .code-copy,
 .code-copy:focus-visible {
-    opacity: 1;
+    color: #cbd5e1;
 }
 
 .code-copy:hover {
@@ -1543,14 +1550,18 @@ pre code {
 .code-copy.is-copied {
     color: #34d399;
     border-color: rgba(52, 211, 153, 0.5);
-    opacity: 1;
 }
 
-/* Touch devices have no hover; keep the button visible there. */
-@media (hover: none) {
-    .code-copy {
-        opacity: 1;
-    }
+/* s3gen highlights with chroma's Monokai as inline styles, so these override two of its colors by
+   value. Monokai's comment grey is 3.1:1 and its keyword pink 4.1:1 on the code surface, under the
+   4.5:1 AA asks for (#302). The replacements keep the hues and pass on #21252b and on chroma's own
+   #272822, which a block keeps where codeblocks.js hasn't run (the dock demo's panels). */
+pre span[style*="color:#75715e"] {
+    color: #9a967f !important;
+}
+
+pre span[style*="color:#f92672"] {
+    color: #ff4f8b !important;
 }
 
 /* ---------------------------------------------------------------------------
