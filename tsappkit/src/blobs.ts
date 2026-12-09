@@ -48,9 +48,9 @@ const HASH = /^sha256:[0-9a-f]{64}$/;
  */
 export async function fetchBlob(ref: BlobRefLike, opts: FetchBlobOptions): Promise<ArrayBuffer> {
   if (!HASH.test(ref.hash)) throw new BlobFetchError(`not a blob hash: ${ref.hash}`, "hash");
-  let base = opts.base;
-  while (base.endsWith("/")) base = base.slice(0, -1);
-  let url = `${base}/${ref.hash}`;
+  let end = opts.base.length;
+  while (end > 0 && opts.base[end - 1] === "/") end--;
+  let url = `${opts.base.slice(0, end)}/${ref.hash}`;
   if (opts.token !== undefined) url += `?t=${encodeURIComponent(opts.token)}`;
   const res = await (opts.fetch ?? globalThis.fetch)(url, { signal: opts.signal });
   if (!res.ok) throw new BlobFetchError(`fetching ${ref.hash}: ${res.status}`, "status", res.status);
