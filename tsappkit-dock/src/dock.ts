@@ -419,7 +419,7 @@ export function createDock(opts: DockOptions): Dock {
         opening: () => {
           for (const other of drawersOn(edge)) if (other !== made) other.setOpen(false, false);
         },
-        menu: (anchor, panel) => moveMenu(anchor, panel),
+        menu: (anchor, panel, returnTo) => moveMenu(anchor, panel, returnTo),
         tabOver: (x, y) => fingerOver(x, y),
         tabDrop: (panel, x, y) => fingerDrop(panel, x, y),
       });
@@ -897,7 +897,13 @@ export function createDock(opts: DockOptions): Dock {
 
   const escape = (e: KeyboardEvent): void => {
     if (e.key !== "Escape") return;
-    closeMenu();
+    // A menu open over a drawer closes alone, so a reader who opened it by key keeps their place.
+    if (menu) {
+      const back = menuReturn;
+      closeMenu();
+      back?.focus();
+      return;
+    }
     for (const d of drawers) d.setOpen(false);
   };
   doc.addEventListener("keydown", escape);
@@ -906,9 +912,11 @@ export function createDock(opts: DockOptions): Dock {
   // ---- menus ----
 
   let menu: HTMLElement | null = null;
+  let menuReturn: HTMLElement | undefined;
   const closeMenu = (): void => {
     menu?.remove();
     menu = null;
+    menuReturn = undefined;
   };
   const outside = (e: Event): void => {
     if (menu && !menu.contains(e.target as Node)) closeMenu();
@@ -938,8 +946,9 @@ export function createDock(opts: DockOptions): Dock {
 
   // The ⋯ menu for one panel: Dock, Float, Pop out, each other drawer, a new drawer per edge and
   // Close, leaving out where it is. It opens in the ⋯'s own document, which is a popout's for a
-  // panel popped out.
-  const moveMenu = (anchor: HTMLElement, id: string): void => {
+  // panel popped out. A menu opened by a key passes returnTo: focus moves to the first item, and
+  // Escape gives it back to returnTo.
+  const moveMenu = (anchor: HTMLElement, id: string, returnTo?: HTMLElement): void => {
     closeMenu();
     const mdoc = anchor.ownerDocument;
     const list = mdoc.createElement("div");
@@ -965,6 +974,8 @@ export function createDock(opts: DockOptions): Dock {
     const over = list.getBoundingClientRect().right - (mdoc.defaultView?.innerWidth ?? Infinity);
     if (over > 0) list.style.left = `${Math.max(0, Math.round(r.left - over - 4))}px`;
     menu = list;
+    menuReturn = returnTo;
+    if (returnTo) list.querySelector<HTMLElement>(".dock-menu-item")?.focus();
   };
 
   function headerMenu(): IHeaderActionsRenderer {

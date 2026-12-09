@@ -101,7 +101,9 @@ export class DrawerView {
     private readonly hooks: {
       changed: () => void;
       opening: () => void;
-      menu: (anchor: HTMLElement, id: string) => void;
+      // Opens the move menu for a panel at anchor. A menu opened by a key gets returnTo, the
+      // element it gives focus back to when Escape closes it.
+      menu: (anchor: HTMLElement, id: string, returnTo?: HTMLElement) => void;
       // A tab dragged by a finger is over (x, y), or has left every target when x is NaN.
       tabOver: (x: number, y: number) => void;
       // A tab dragged by a finger was let go at (x, y).
@@ -230,6 +232,14 @@ export class DrawerView {
     });
     button.append(label, " ", more);
     button.addEventListener("click", () => this.activate(id));
+    // The ⋯ is a span inside the tab, since a button can't hold a button, so the keyboard reaches
+    // the move menu through the keys that open a context menu (#258).
+    button.setAttribute("aria-haspopup", "menu");
+    button.addEventListener("keydown", (e) => {
+      if (e.key !== "ContextMenu" && !(e.key === "F10" && e.shiftKey)) return;
+      e.preventDefault();
+      this.hooks.menu(more, id, button);
+    });
     button.style.touchAction = "none";
     button.addEventListener("pointerdown", (e) => this.pressTab(e, id, title, button));
     this.tabStrip.appendChild(button);
