@@ -8,7 +8,9 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"io"
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -201,6 +203,38 @@ func RunStore(t *testing.T, newFixture Factory) {
 		}
 	})
 
+	t.Run("SignURL", func(t *testing.T) {
+		s := newFixture(t).Store
+		data := []byte("signed layer")
+		h := put(t, s, data)
+		u, err := s.SignURL(ctx, h, "", blobs.SignOptions{})
+		if errors.Is(err, blobs.ErrUnsupported) {
+			return
+		}
+		if err != nil {
+			t.Fatalf("SignURL = %v, want a URL or ErrUnsupported", err)
+		}
+		if got, err := fetch(u); err != nil || !bytes.Equal(got, data) {
+			t.Errorf("GET of the signed URL = %q, %v; want the blob", got, err)
+		}
+		if _, err := s.SignURL(ctx, blobs.HashOf([]byte("never stored")), "", blobs.SignOptions{}); !errors.Is(err, blobs.ErrNotFound) {
+			t.Errorf("SignURL of a missing blob = %v, want ErrNotFound", err)
+		}
+		if _, err := s.SignURL(ctx, h, "br", blobs.SignOptions{}); !errors.Is(err, blobs.ErrNotFound) {
+			t.Errorf("SignURL of a missing copy = %v, want ErrNotFound", err)
+		}
+		if err := s.PutEncoded(ctx, h, "br", strings.NewReader("brotli")); err != nil {
+			t.Fatal(err)
+		}
+		u, err = s.SignURL(ctx, h, "br", blobs.SignOptions{})
+		if err != nil {
+			t.Fatalf("SignURL of the br copy = %v", err)
+		}
+		if got, err := fetch(u); err != nil || string(got) != "brotli" {
+			t.Errorf("GET of the copy's signed URL = %q, %v; want the copy", got, err)
+		}
+	})
+
 	t.Run("ConcurrentPutsOfTheSameBytes", func(t *testing.T) {
 		s := newFixture(t).Store
 		data := random(t, 64<<10)
@@ -265,6 +299,25 @@ func keep(hs ...blobs.Hash) blobs.Referrer {
 		}
 		return nil
 	}
+}
+
+// fetch GETs u and returns the body as sent, undecoded.
+func fetch(u string) ([]byte, error) {
+	req, err := http.NewRequest(http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept-Encoding", "identity")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	if err == nil && resp.StatusCode != http.StatusOK {
+		err = fmt.Errorf("status %d: %s", resp.StatusCode, b)
+	}
+	return b, err
 }
 
 func random(t *testing.T, n int) []byte {

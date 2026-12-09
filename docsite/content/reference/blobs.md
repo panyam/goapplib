@@ -15,12 +15,13 @@ A hash is `sha256:` and 64 lowercase hex digits, agni's format. A malformed hash
 
 ## The interface
 
-`Store` has seven methods:
+`Store` has eight methods:
 
 - `Put` streams the contents in and returns their hash. Putting contents the store already holds writes nothing new. It does refresh the blob's age, though. Without that, a sweep could remove an old blob in the moment after a client uploaded it again and before the client's record named it. agni's `BlobDir` has that gap.
 - `Open` returns a reader that hashes as it goes. If the bytes no longer match, the last read returns `ErrCorrupt` instead of `io.EOF`. Only a caller who reads to the end gets the check, which is the case for every copy and every hash.
 - `Has` reports whether a blob is there, and `Stat` gives its size without reading it.
 - `PutEncoded` and `OpenEncoded` keep a precompressed copy of a blob, such as `br`, beside it. A copy isn't named by its own hash, and the store doesn't check it, so the caller promises it decodes to the blob's bytes. `PutEncoded` needs the blob stored first. A bucket keeps the copy as `<blob key>.<enc>`, and `Dir` as `<blob file>.<enc>`.
+- `SignURL` returns a URL that reads a blob or a copy straight from the store, until it expires. `Handler` redirects to it, as "Redirecting to signed URLs" below describes. A store that can't sign returns `ErrUnsupported`.
 - `Sweep` removes blobs. The next section covers it.
 
 `Linker` adds `Link`, for a store on the server's disk. It hard-links a blob into a folder, so a snapshot's view takes no extra space, and copies when the filesystem refuses links. A linked file keeps its contents after the sweep removes the blob, because a hard link is a second name for the same file.
@@ -93,6 +94,43 @@ mux.Handle("/parts/", blobs.Handler(store, blobs.HandlerOptions{
 A client learns about a blob from a `BlobRef` (`protos/goapplib/v1/blobs.proto`, on the BSR as `buf.build/goal/goapplib`): its hash, size, type and the encodings the server keeps. It says nothing about where the blob is, so a cached list of BlobRefs stays valid for a server, a replica or a browser worker. In the browser, tsappkit's `fetchBlob(ref, {base, token})` fetches `${base}/${hash}`, sends the token as `?t=`, and checks the size and the SHA-256 of the bytes, which the browser has already decoded from any `br` copy.
 
 `MemoryCache` keeps the blobs it opened most recently in memory, up to a byte cap, in front of a store that holds them all. It may evict, since losing a cached copy costs only a fetch.
+
+## Redirecting to signed URLs
+
+Picture a team whose blobs sit in a private Azure storage account, with every browser on the company VPN. Streaming each blob through the server puts every byte on the server's network, though the browsers could reach the account themselves. So `Handler` can answer with a 302 to a URL the store signs, and the store sends the bytes:
+
+```go
+vpn := []netip.Prefix{netip.MustParsePrefix("10.8.0.0/16")}
+frontDoor := []netip.Prefix{netip.MustParsePrefix("147.243.0.0/16")}
+mux.Handle("/parts/", blobs.Handler(store, blobs.HandlerOptions{
+	Allow:    blobs.AllowToken(key),
+	Type:     typeOf,
+	Redirect: blobs.FromNetworks(vpn, frontDoor),
+}))
+```
+
+- `Redirect` decides per request. `FromNetworks(clients, proxies)` says yes when the client's address is in `clients`. Behind Front Door or a load balancer, it takes the client from `X-Forwarded-For`, and reads that header only when the connection comes from `proxies`, so nobody outside can spoof it. Everyone else gets the bytes streamed, as before.
+- The handler signs the first encoding the request accepts and the store has a copy in, or else the blob itself. The URL asks the store to answer with the type from `Type`, the encoding as `Content-Encoding`, and the same year-long cache header the handler sends.
+- A 302 carries `Cache-Control: private, no-store`. The answer depends on who asks, so a CDN in front of the handler must never hand one client's redirect to another.
+- A URL expires one to two windows after it's signed (`HandlerOptions.SignWindow`, one hour by default). Every URL signed in one window is the same, so a browser's cache answers a repeat request. A shorter window limits how long a leaked URL keeps working, and it also bounds how long someone keeps reading after losing access. Blobs never change, so expiry has nothing to do with staleness: an edit writes a new blob under a new hash.
+- `SignURL` returns `ErrUnsupported` from `Dir`, from GCS for now, and from any bucket store with nil credentials. The handler streams those. `Cached` and `MemoryCache` sign through the store behind them, so the redirect skips the local copy.
+
+S3 presigns `GetObject`. A URL from temporary credentials, such as a role's, stops working when they expire, even before its own expiry.
+
+Azure signs a service SAS with an account key. With an Entra credential, such as a managed identity, it signs a user-delegation SAS instead, and that needs two things on the account:
+
+- the "Storage Blob Delegator" role for the server's identity, beside its data role;
+- a CORS rule allowing the app's origin, for `fetchBlob`. A plain `<img>` needs none.
+
+Before turning `Redirect` on, check from a laptop on the VPN that a browser there reaches the account. `nslookup <account>.blob.core.windows.net` should give a private address when the account has a private endpoint. Then sign a URL with the Azure CLI and open it in the browser:
+
+```sh
+az storage blob generate-sas --account-name <account> --container-name <container> \
+  --name <some blob> --permissions r --expiry <an hour from now, UTC> \
+  --as-user --auth-mode login --full-uri
+```
+
+If the browser shows the blob, add the VPN's ranges to `FromNetworks`. If it can't resolve or connect, leave `Redirect` nil, and the handler keeps streaming.
 
 ## Blobs and wasmhost's caches
 

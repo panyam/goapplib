@@ -221,3 +221,9 @@ func (c *Cached) fill(ctx context.Context, h Hash) error {
 	}
 	return nil
 }
+
+// SignURL implements Store, by the remote store, so a redirect sends the remote's bytes and the
+// local Dir doesn't serve them.
+func (c *Cached) SignURL(ctx context.Context, h Hash, enc string, opts SignOptions) (string, error) {
+	return c.remote.SignURL(ctx, h, enc, opts)
+}
