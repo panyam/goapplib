@@ -31,6 +31,7 @@ var apiPackages = []apiPackage{
 	{"wasmhost", "github.com/panyam/goapplib/wasmhost", "wasmhost"},
 	{"wasmhost/httphost", "github.com/panyam/goapplib/wasmhost/httphost", "httphost"},
 	{"immutable", "github.com/panyam/goapplib/immutable", "immutable"},
+	{"compress", "github.com/panyam/goapplib/compress", "compress"},
 	{"buildid", "github.com/panyam/goapplib/buildid", "buildid"},
 	{"robots", "github.com/panyam/goapplib/robots", "robots"},
 	{"storage/mounts", "github.com/panyam/goapplib/storage/mounts", "mounts"},
