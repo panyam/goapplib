@@ -317,8 +317,10 @@ type linkFree struct {
 	follow bool
 }
 
+// Open refuses a name that isn't a valid fs path on this system, as os.DirFS does. On Windows that
+// includes a backslash or a colon, which the OS would read as a separator or a drive.
 func (l linkFree) Open(name string) (fs.File, error) {
-	if !fs.ValidPath(name) {
+	if _, err := filepath.Localize(name); err != nil {
 		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
 	}
 	root, err := os.OpenRoot(l.dir)
