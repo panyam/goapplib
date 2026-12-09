@@ -1,0 +1,18 @@
+{{# namespace "Goal" "BasePage.html" #}}
+
+{{ define "LoginBody" }}
+<main>
+  <h1>Log in</h1>
+  <p>Any name will do: this app trusts whoever you say you are.</p>
+  <form method="POST" action="{{ path "/login" }}">
+    <input type="hidden" name="next" value="{{ .Next }}">
+    <label for="username">Username</label>
+    <input id="username" name="username" autocomplete="username" required>
+    <button type="submit">Log in</button>
+  </form>
+</main>
+{{ end }}
+
+{{# extend "Goal:BasePage" "LoginLayout" "Goal:BodySection" "LoginBody" #}}
+
+{{ define "LoginPage" }}{{ template "LoginLayout" . }}{{ end }}

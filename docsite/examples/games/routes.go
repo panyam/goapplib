@@ -15,6 +15,7 @@ func (GamesGroup) RegisterRoutes(app *goal.App[*Site]) *http.ServeMux {
 	goal.Register[*GamesListPage](app, mux, "GET /{$}")
 	goal.Register[*NewGamePage](app, mux, "GET /new")
 	goal.Register[*GamePage](app, mux, "GET /{id}")
+	mux.HandleFunc("POST /{$}", createGame(app))
 	mux.HandleFunc("DELETE /{id}", deleteGame(app))
 	return mux
 }
@@ -23,6 +24,9 @@ func (GamesGroup) RegisterRoutes(app *goal.App[*Site]) *http.ServeMux {
 func NewHandler(app *goal.App[*Site]) http.Handler {
 	mux := http.NewServeMux()
 	goal.RegisterGroup[*GamesGroup](app, mux, "/games")
+	goal.Register[*LoginPage](app, mux, "GET /login")
+	mux.HandleFunc("POST /login", login(app))
+	mux.HandleFunc("POST /auth/logout", logout(app))
 	return mux
 }
 
@@ -33,7 +37,11 @@ func NewHandlerWithBuilder(app *goal.App[*Site]) http.Handler {
 			m.Page("GET /{$}", func() goal.View[*Site] { return &GamesListPage{} }).
 				Page("GET /new", func() goal.View[*Site] { return &NewGamePage{} }).
 				Page("GET /{id}", func() goal.View[*Site] { return &GamePage{} }).
+				HandleFunc("POST /{$}", createGame(app)).
 				HandleFunc("DELETE /{id}", deleteGame(app))
 		}).
+		Page("GET /login", func() goal.View[*Site] { return &LoginPage{} }).
+		HandleFunc("POST /login", login(app)).
+		HandleFunc("POST /auth/logout", logout(app)).
 		Build()
 }

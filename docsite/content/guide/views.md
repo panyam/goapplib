@@ -5,7 +5,7 @@ description: "A page's Load, its early returns, the mixins that read the request
 
 A view is a page: a Go type with a `Load` method that fills in its fields from the request, which its template then renders. This page walks through the views of a small app, `docsite/examples/games` in goapplib's repo: a paginated, searchable list of games, a page per game, and a "new game" page behind a login. Its test drives it over HTTP on every pull request, so the code here is what CI built.
 
-The app runs below, in your browser. Its Go handlers are built to wasm and run in a Web Worker, and a service worker passes them the frame's requests, so the links, the pager and the Delete button on a game's page all reach the same code as on a server. A reload starts it fresh.
+The app runs below, in your browser. Its Go handlers are built to wasm and run in a Web Worker, and a service worker passes them the frame's requests, so the links, the pager, the Delete button on a game's page and the login all reach the same code as on a server. A reload starts it fresh.
 
 {{ demo "games" 760 }}
 

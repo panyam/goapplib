@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -25,6 +26,19 @@ func do(h http.Handler, method, path, user string) (int, string, string) {
 	h.ServeHTTP(rec, r)
 	body, _ := io.ReadAll(rec.Body)
 	return rec.Code, rec.Header().Get("Location"), string(body)
+}
+
+// post sends form as a POST, and returns the response's Set-Cookie too.
+func post(h http.Handler, path string, form url.Values, user string) (code int, loc, setCookie, body string) {
+	r := httptest.NewRequest("POST", path, strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if user != "" {
+		r.AddCookie(&http.Cookie{Name: "user", Value: user})
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	b, _ := io.ReadAll(rec.Body)
+	return rec.Code, rec.Header().Get("Location"), rec.Header().Get("Set-Cookie"), string(b)
 }
 
 // Both ways of building the routes have to answer the same.
@@ -105,5 +119,74 @@ func TestTheGamesWorkUnderAPathPrefix(t *testing.T) {
 	}
 	if code, loc, _ := do(h, "GET", "/demo/app/games/new", ""); code != 302 || loc != "/demo/app/login?next=%2Fdemo%2Fapp%2Fgames%2Fnew" {
 		t.Errorf("GET /games/new under a prefix: %d to %q", code, loc)
+	}
+	if _, _, login := do(h, "GET", "/demo/app/login", ""); !strings.Contains(login, `action="/demo/app/login"`) {
+		t.Errorf("login under a prefix doesn't post to /demo/app/login")
+	}
+	if code, loc, _, _ := post(h, "/demo/app/games/", url.Values{"name": {"Tafl"}}, "ada"); code != 303 || loc != "/demo/app/games/3" {
+		t.Errorf("POST /games/ under a prefix: %d to %q", code, loc)
+	}
+}
+
+func TestLoginSetsTheCookieAndGoesBack(t *testing.T) {
+	for name, build := range handlers() {
+		h := build(newApp())
+		code, _, body := do(h, "GET", "/login?next=%2Fgames%2Fnew", "")
+		if code != 200 || !strings.Contains(body, `action="/login"`) || !strings.Contains(body, `name="username"`) ||
+			!strings.Contains(body, `name="next" value="/games/new"`) {
+			t.Errorf("%s: GET /login is %d:\n%s", name, code, body)
+		}
+		code, loc, cookie, _ := post(h, "/login", url.Values{"username": {"ada"}, "next": {"/games/new"}}, "")
+		if code != 303 || loc != "/games/new" || !strings.HasPrefix(cookie, "user=ada;") {
+			t.Errorf("%s: POST /login is %d to %q, cookie %q", name, code, loc, cookie)
+		}
+		if code, loc, _, _ := post(h, "/login", url.Values{"username": {"ada"}, "next": {"//evil.example/"}}, ""); code != 303 || loc != "/games/" {
+			t.Errorf("%s: POST /login with an off-site next is %d to %q", name, code, loc)
+		}
+		if code, _, cookie, _ := post(h, "/login", url.Values{"username": {" "}}, ""); code != 400 || cookie != "" {
+			t.Errorf("%s: POST /login with no name is %d, cookie %q", name, code, cookie)
+		}
+	}
+}
+
+func TestLogoutClearsTheCookie(t *testing.T) {
+	for name, build := range handlers() {
+		h := build(newApp())
+		code, loc, cookie, _ := post(h, "/auth/logout?to=%2Fgames%2F", nil, "ada")
+		if code != 303 || loc != "/games/" || !strings.HasPrefix(cookie, "user=;") || !strings.Contains(cookie, "Max-Age=0") {
+			t.Errorf("%s: POST /auth/logout is %d to %q, cookie %q", name, code, loc, cookie)
+		}
+	}
+}
+
+func TestCreatingAGameNeedsALoginAndAName(t *testing.T) {
+	for name, build := range handlers() {
+		h := build(newApp())
+		if code, _, body := do(h, "GET", "/games/new", "ada"); !strings.Contains(body, `action="/games/"`) || !strings.Contains(body, `name="name"`) {
+			t.Errorf("%s: /games/new is %d with no form:\n%s", name, code, body)
+		}
+		if code, loc, _, _ := post(h, "/games/", url.Values{"name": {"Tafl"}}, ""); code != 303 || loc != "/login?next=%2Fgames%2Fnew" {
+			t.Errorf("%s: logged out, POST /games/ is %d to %q", name, code, loc)
+		}
+		if code, _, _, _ := post(h, "/games/", url.Values{"name": {" "}}, "ada"); code != 400 {
+			t.Errorf("%s: POST /games/ with no name is %d", name, code)
+		}
+		code, loc, _, _ := post(h, "/games/", url.Values{"name": {"Tafl"}}, "ada")
+		if code != 303 || loc != "/games/5" {
+			t.Errorf("%s: POST /games/ is %d to %q", name, code, loc)
+		}
+		if code, _, body := do(h, "GET", "/games/5", ""); code != 200 || !strings.Contains(body, "<h1>Tafl</h1>") {
+			t.Errorf("%s: /games/5 is %d", name, code)
+		}
+	}
+}
+
+func TestTheHeaderSaysWhoIsSignedIn(t *testing.T) {
+	h := NewHandler(newApp())
+	if _, _, body := do(h, "GET", "/games/", "ada"); !strings.Contains(body, ">ada</span>") {
+		t.Errorf("signed in, the list's header doesn't name ada")
+	}
+	if _, _, body := do(h, "GET", "/games/", ""); !strings.Contains(body, `href="/login"`) {
+		t.Errorf("signed out, the list's header has no login link")
 	}
 }

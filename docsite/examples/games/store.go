@@ -1,11 +1,12 @@
 // Package games is the app the views and routing guides walk through: a list of games with
-// pagination and search, a page per game, a "new game" page behind a login, and a DELETE handler,
-// grouped under /games. games_test.go drives it over HTTP, built both with Register and with
+// pagination and search, a page per game, a login, a "new game" form behind it, and a DELETE
+// handler, mostly grouped under /games. games_test.go drives it over HTTP, built both with Register and with
 // MuxBuilder.
 package games
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -52,6 +53,22 @@ func (s *Store) Get(id string) (Game, bool) {
 		return Game{}, false
 	}
 	return s.games[i], true
+}
+
+// Add appends a game called name, with an ID one past the highest numeric ID so far, and returns
+// it.
+func (s *Store) Add(name string) Game {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	top := 0
+	for _, g := range s.games {
+		if n, err := strconv.Atoi(g.ID); err == nil && n > top {
+			top = n
+		}
+	}
+	g := Game{ID: strconv.Itoa(top + 1), Name: name}
+	s.games = append(s.games, g)
+	return g
 }
 
 // Delete removes the game with id, reporting whether it was there.
