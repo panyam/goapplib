@@ -203,6 +203,14 @@ func split(key string) (string, string) {
 
 func (a *storageAccount) where(key string) string { return "azblob://" + a.name + "/" + key }
 
+// IsRoot reports whether prefix is a bare container, which exists or not on its own, so an empty
+// container mounts as an empty source and a missing one fails its listing (goapplib#317).
+func (a *storageAccount) IsRoot(prefix string) bool {
+	return prefix != "" && !strings.Contains(prefix, "/")
+}
+
+var _ bucket.Rooted = (*storageAccount)(nil)
+
 func object(containerName string, b *container.BlobItem) bucket.Object {
 	o := bucket.Object{Key: containerName + "/" + deref(b.Name)}
 	if b.VersionID != nil {

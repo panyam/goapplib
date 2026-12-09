@@ -3,7 +3,9 @@ package bucket_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
+	"strings"
 	"testing"
 
 	"github.com/panyam/goapplib/storage/blobs"
@@ -150,5 +152,53 @@ func TestBearerOnlyConnectorRefusesAWS(t *testing.T) {
 	}, nil)
 	if _, err := d.Resolve(context.Background(), "gs://designs", "", mounts.AWSCredentials{DefaultChain: true}); !errors.Is(err, mounts.ErrInvalidArgument) {
 		t.Fatalf("Resolve = %v, want ErrInvalidArgument", err)
+	}
+}
+
+// rooted is a fake bucket whose first key segment is a root that exists on its own, as an Azure
+// container does, and whose listing of a root it doesn't hold fails.
+type rooted struct {
+	*buckettest.Bucket
+	roots map[string]bool
+}
+
+func (r rooted) IsRoot(prefix string) bool { return !strings.Contains(prefix, "/") }
+
+func (r rooted) List(ctx context.Context, prefix string) ([]bucket.Object, error) {
+	if root, _, _ := strings.Cut(prefix, "/"); !r.roots[root] {
+		return nil, fmt.Errorf("%w: no such root %s", mounts.ErrNotFound, root)
+	}
+	return r.Bucket.List(ctx, prefix)
+}
+
+func (r rooted) ListDir(ctx context.Context, dir string) ([]bucket.Object, []string, error) {
+	if root, _, _ := strings.Cut(dir, "/"); !r.roots[root] {
+		return nil, nil, fmt.Errorf("%w: no such root %s", mounts.ErrNotFound, root)
+	}
+	return r.Bucket.ListDir(ctx, dir)
+}
+
+// A Rooted bucket's empty root resolves as an empty source. A root it doesn't hold, and
+// an empty prefix under a root, are still not found (goapplib#317).
+func TestAnEmptyRootResolvesAndAnEmptyPrefixUnderItDoesNot(t *testing.T) {
+	ctx := context.Background()
+	b := buckettest.New(false)
+	b.Put("full/a.txt", []byte("a"))
+	r := rooted{Bucket: b, roots: map[string]bool{"empty": true, "full": true}}
+	connect := func(context.Context, string, mounts.Credentials) (bucket.Bucket, error) { return r, nil }
+	store, err := blobs.NewDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := bucket.New(mounts.KindS3, "s3", connect, store)
+	for _, ok := range []string{"s3://acct/empty", "s3://acct/full"} {
+		if _, err := d.Resolve(ctx, ok, "", nil); err != nil {
+			t.Errorf("Resolve(%s) = %v; want it resolved", ok, err)
+		}
+	}
+	for _, missing := range []string{"s3://acct/gone", "s3://acct/empty/boards", "s3://acct/full/nope"} {
+		if _, err := d.Resolve(ctx, missing, "", nil); !errors.Is(err, mounts.ErrNotFound) {
+			t.Errorf("Resolve(%s) = %v; want ErrNotFound", missing, err)
+		}
 	}
 }

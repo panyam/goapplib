@@ -57,6 +57,15 @@ type Bucket interface {
 	Get(ctx context.Context, key string, pin *Object) (io.ReadCloser, int64, error)
 }
 
+// Rooted is a Bucket whose keys start with a part that exists on its own, such as an Azure storage
+// account's containers (goapplib#317). IsRoot reports whether prefix names only such a part. Listing
+// a root that doesn't exist fails with mounts.ErrNotFound, so the driver lets an empty root through
+// as an empty source, where it refuses an empty prefix as a likely typo. A bucket whose prefixes are
+// only key prefixes, as S3's and Cloud Storage's are, doesn't implement it.
+type Rooted interface {
+	IsRoot(prefix string) bool
+}
+
 // Connector opens the bucket named name with creds. A nil creds means a public bucket. A kind of
 // mounts.Credentials the service can't sign with returns mounts.ErrInvalidArgument.
 type Connector func(ctx context.Context, name string, creds mounts.Credentials) (Bucket, error)

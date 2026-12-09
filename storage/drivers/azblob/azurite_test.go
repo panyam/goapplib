@@ -134,3 +134,42 @@ func TestPublicAccessAndTheAccountRoot(t *testing.T) {
 		t.Errorf("the account's root lists %v; want both containers as folders", seen)
 	}
 }
+
+// An empty container resolves as an empty source, since a container exists on its own,
+// and mounts as a snapshot. A missing container, or a prefix with nothing under it, is not found
+// (goapplib#317).
+func TestAnEmptyContainerMountsAndAMissingOneDoesNot(t *testing.T) {
+	endpoint, key := azurite(t)
+	ctx := context.Background()
+	empty, _ := newContainer(t, endpoint, key, nil, "", nil)
+	full, _ := newContainer(t, endpoint, key, nil, "boards/", map[string]string{"a.txt": "a"})
+	d := azblob.New(newStore(t), azblob.WithEndpoint(endpoint))
+	src := func(rest string) string { return "azblob://" + azuriteAccount + "/" + rest }
+
+	for _, ok := range []string{src(empty), src(full), src(full + "/boards")} {
+		if _, err := d.Resolve(ctx, ok, "", key); err != nil {
+			t.Errorf("Resolve(%s) = %v; want it resolved", ok, err)
+		}
+	}
+	for _, missing := range []string{src("nosuchcontainer"), src(empty + "/boards"), src(full + "/nope")} {
+		if _, err := d.Resolve(ctx, missing, "", key); !errors.Is(err, mounts.ErrNotFound) {
+			t.Errorf("Resolve(%s) = %v; want ErrNotFound", missing, err)
+		}
+	}
+
+	v, err := d.Resolve(ctx, src(empty), "", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := d.Prepare(ctx, mounts.Mount{Name: "drop", Kind: mounts.KindAzBlob, Source: src(empty), Mode: mounts.ModeSnapshot, Version: v}, key)
+	if err != nil {
+		t.Fatalf("a snapshot mount over an empty container: %v", err)
+	}
+	f, err := d.Open(ctx, m, key)
+	if err != nil {
+		t.Fatalf("opening the empty snapshot: %v", err)
+	}
+	if des, err := fs.ReadDir(f, "."); err != nil || len(des) != 0 {
+		t.Errorf("the empty snapshot lists %v, %v; want nothing", des, err)
+	}
+}
