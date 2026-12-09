@@ -42,7 +42,7 @@ An app that wants plain bytes for some requests deletes their Accept-Encoding be
 ```go
 cache := immutable.New(immutable.Options{
 	MaxBytes:    256 << 20,
-	Encoders:    []immutable.Encoder{immutable.Brotli(5), immutable.Gzip(gzip.BestCompression)},
+	Encoders:    []immutable.Encoder{immutable.Brotli(5, 0), immutable.Gzip(gzip.BestCompression)},
 	DropHeaders: []string{"X-Timing"},
 })
 path, h := webapiconnect.NewDesignViewServiceHandler(svc, connect.WithCompression("gzip", ...))

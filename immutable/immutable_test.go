@@ -125,7 +125,7 @@ var layersBody = strings.Repeat("a pour with a clearance hole around every via "
 // TestAnImmutableAnswerGoesOutAsBrotliOnceCompressed (agni issue 2159).
 func TestAnImmutableAnswerGoesOutAsBrotliOnceCompressed(t *testing.T) {
 	var runs, background atomic.Int32
-	c := New(Options{MaxBytes: 1 << 24, Encoders: []Encoder{Brotli(5), Gzip(gzip.BestCompression)}, DropHeaders: []string{timingHeader}})
+	c := New(Options{MaxBytes: 1 << 24, Encoders: []Encoder{Brotli(5, 0), Gzip(gzip.BestCompression)}, DropHeaders: []string{timingHeader}})
 	h := c.Wrap(layersLike(layersBody, &runs, &background))
 
 	first := getWith(h, "/layers?k=1", browser)
@@ -170,7 +170,7 @@ func TestAnImmutableAnswerGoesOutAsBrotliOnceCompressed(t *testing.T) {
 // sends zstd to a browser that also takes brotli.
 func TestTheCacheCompressesWithTheFirstEncoderTheRequestAccepts(t *testing.T) {
 	var runs, background atomic.Int32
-	c := New(Options{MaxBytes: 1 << 24, Encoders: []Encoder{Zstd(19), Brotli(5)}})
+	c := New(Options{MaxBytes: 1 << 24, Encoders: []Encoder{Zstd(19), Brotli(5, 0)}})
 	h := c.Wrap(layersLike(layersBody, &runs, &background))
 	getWith(h, "/layers", browser)
 	c.Wait()

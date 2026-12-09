@@ -12,55 +12,33 @@ package immutable
 
 import (
 	"bytes"
-	"compress/gzip"
 	"container/list"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 
-	"github.com/andybalholm/brotli"
-	"github.com/klauspost/compress/zstd"
+	"github.com/panyam/goapplib/compress"
 	"github.com/panyam/goapplib/internal/acceptenc"
 )
 
-// An Encoder compresses a kept answer for one Content-Encoding.
-type Encoder struct {
-	// Name is the Content-Encoding token, such as "br", and the name the request's Accept-Encoding
-	// must allow.
-	Name string
-	// NewWriter returns a writer that compresses into dst. The cache closes it when the answer is
-	// written.
-	NewWriter func(dst io.Writer) (io.WriteCloser, error)
-}
+// An Encoder compresses a kept answer for one Content-Encoding. Its Name is also the name the
+// request's Accept-Encoding must allow.
+type Encoder = compress.Encoder
 
-// Brotli compresses at quality, from 0 to 11. agni measured quality 5 on a 7.5 MB answer at 2.5 MB
-// in 168 ms, and quality 9 at the same size in 644 ms.
-func Brotli(quality int) Encoder {
-	return Encoder{Name: "br", NewWriter: func(dst io.Writer) (io.WriteCloser, error) {
-		return brotli.NewWriterLevel(dst, quality), nil
-	}}
-}
+// Brotli is compress.Brotli: quality from 0 to 11, and a window of 2^lgwin bytes, 0 for brotli's own
+// pick.
+func Brotli(quality, lgwin int) Encoder { return compress.Brotli(quality, lgwin) }
 
-// Zstd compresses at level, on zstd's own scale from 1 to 22. klauspost/compress maps it to the
-// nearest of its four speeds.
-func Zstd(level int) Encoder {
-	return Encoder{Name: "zstd", NewWriter: func(dst io.Writer) (io.WriteCloser, error) {
-		return zstd.NewWriter(dst, zstd.WithEncoderLevel(zstd.EncoderLevelFromZstd(level)))
-	}}
-}
+// Zstd is compress.Zstd.
+func Zstd(level int) Encoder { return compress.Zstd(level) }
 
-// Gzip compresses at level, as compress/gzip takes it. It suits a cache whose handler sends gzip at
-// its fastest level, so a client taking only gzip gets a smaller copy from the second ask on.
-func Gzip(level int) Encoder {
-	return Encoder{Name: "gzip", NewWriter: func(dst io.Writer) (io.WriteCloser, error) {
-		return gzip.NewWriterLevel(dst, level)
-	}}
-}
+// Gzip is compress.Gzip. It suits a cache whose handler sends gzip at its fastest level, so a client
+// taking only gzip gets a smaller copy from the second ask on.
+func Gzip(level int) Encoder { return compress.Gzip(level) }
 
 // Options configures a Cache.
 type Options struct {
