@@ -78,7 +78,8 @@ type listing struct {
 // Resolve lists the source and returns the hash of the listing as the version, keeping the
 // listing in the blob store when the driver has one. A bucket has no refs, so a non-empty ref
 // returns mounts.ErrInvalidArgument. A missing bucket, or a prefix with no objects under it,
-// returns mounts.ErrNotFound.
+// returns mounts.ErrNotFound, unless the prefix is a root of a Rooted bucket, such as an empty Azure
+// container, which resolves as an empty source.
 func (d *Driver) Resolve(ctx context.Context, source, ref string, creds mounts.Credentials) (string, error) {
 	if ref != "" {
 		return "", fmt.Errorf("%w: a bucket has no refs, got %q", mounts.ErrInvalidArgument, ref)
@@ -100,7 +101,7 @@ func (d *Driver) Resolve(ctx context.Context, source, ref string, creds mounts.C
 		l.Objects = append(l.Objects, o)
 		total += o.Size
 	}
-	if len(l.Objects) == 0 && src.Prefix != "" {
+	if len(l.Objects) == 0 && !emptyOK(b, src) {
 		return "", fmt.Errorf("%w: no objects under %s", mounts.ErrNotFound, source)
 	}
 	if len(l.Objects) > d.limits.MaxFiles || total > d.limits.MaxBytes {
@@ -409,6 +410,36 @@ func fileID(o Object) string {
 
 func hasDir(p, dir string) bool {
 	return len(p) > len(dir) && p[len(dir)] == '/' && p[:len(dir)] == dir
+}
+
+// Check reports whether source can be read with creds, listing one level under it rather than every
+// object as Resolve does. It returns nil for a source Resolve would take: one with objects under it,
+// a whole bucket, or an empty root of a Rooted bucket. A missing bucket, a missing root, or a prefix
+// with nothing under it returns mounts.ErrNotFound, and a refusal mounts.ErrPermissionDenied, as
+// Resolve would. A ref isn't checked, since a bucket has none.
+func (d *Driver) Check(ctx context.Context, source string, creds mounts.Credentials) error {
+	src, b, err := d.open(ctx, source, creds)
+	if err != nil {
+		return err
+	}
+	files, folders, err := b.ListDir(ctx, src.keyPrefix())
+	if err != nil {
+		return err
+	}
+	if len(files) == 0 && len(folders) == 0 && !emptyOK(b, src) {
+		return fmt.Errorf("%w: no objects under %s", mounts.ErrNotFound, source)
+	}
+	return nil
+}
+
+// emptyOK reports whether src may hold no objects: the whole bucket, or a root of a Rooted bucket,
+// whose listing already failed if it didn't exist.
+func emptyOK(b Bucket, src Source) bool {
+	if src.Prefix == "" {
+		return true
+	}
+	r, ok := b.(Rooted)
+	return ok && r.IsRoot(src.Prefix)
 }
 
 func (d *Driver) open(ctx context.Context, source string, creds mounts.Credentials) (Source, Bucket, error) {
