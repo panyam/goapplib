@@ -3,9 +3,10 @@
 # Usage:
 #   make setup    - Configure git hooks and local dev environment
 #   make test     - Run all tests
+#   make ci       - Run all of CI, as GitHub runs it (scripts/ci.sh)
 #   make help     - Show available targets
 
-.PHONY: setup test go-test vulncheck test-datastore wasm-test exercise-wasmhost exercise-wasmhost-gen exercise-islands exercise-worker-state exercise-docsite exercise-tour exercise-storage help
+.PHONY: setup hooks prepush ci ci-test ci-exercise-wasmhost ci-exercise-islands ci-exercise-worker-state ci-exercise-tour ci-azurite ci-exercise-storage test go-test vulncheck test-datastore wasm-test exercise-wasmhost exercise-wasmhost-gen exercise-islands exercise-worker-state exercise-docsite exercise-tour exercise-storage help
 
 GOROOT_WASM := $(shell go env GOROOT)/lib/wasm
 EXERCISE := exercise/wasmhost
@@ -18,9 +19,21 @@ WORKERSTATE_ID := workerstate-$(shell date +%s)
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
 
-setup: ## Configure git hooks and local dev environment
-	git config core.hooksPath .githooks
-	@echo "Pre-push hook activated (.githooks/pre-push)"
+setup: hooks ## Configure git hooks and local dev environment
+
+# local-ci's pre-push hook (scripts/local-ci). It runs make prepush, or make ci when the repo's
+# CI_MODE is local. An older setup pointed core.hooksPath at .githooks, so that's unset first.
+hooks: ## Install local-ci's pre-push hook in this clone
+	@[ "$$(git config --get core.hooksPath)" != .githooks ] || git config --unset core.hooksPath
+	scripts/local-ci install-hook
+
+prepush: go-test ## What the pre-push hook runs while CI runs on GitHub
+
+# Each job in .github/workflows/test.yml runs one ci-<group>; make ci runs them all (scripts/ci.sh).
+ci: ## Run all of CI
+	scripts/ci.sh all
+ci-test ci-exercise-wasmhost ci-exercise-islands ci-exercise-worker-state ci-exercise-tour ci-azurite ci-exercise-storage:
+	scripts/ci.sh $(@:ci-%=%)
 
 test: go-test ## Run all tests
 	$(MAKE) wasm-test
@@ -46,13 +59,14 @@ test-datastore: ## Run the Datastore backend tests against a local emulator (CI 
 # The azblob driver's tests skip without an Azurite to run against. This target starts one in
 # Docker, runs them, and stops it. --skipApiVersionCheck lets a newer SDK talk to it.
 AZURITE_PORT ?= 10000
+AZURITE_NAME ?= goapplib-azurite-$(AZURITE_PORT)
 test-azurite: ## Run the azblob driver's tests against Azurite in Docker
-	docker rm -f goapplib-azurite >/dev/null 2>&1 || true
-	docker run -d --rm --name goapplib-azurite -p $(AZURITE_PORT):10000 mcr.microsoft.com/azure-storage/azurite \
+	docker rm -f $(AZURITE_NAME) >/dev/null 2>&1 || true
+	docker run -d --rm --name $(AZURITE_NAME) -p $(AZURITE_PORT):10000 mcr.microsoft.com/azure-storage/azurite \
 		azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck --loose >/dev/null
 	until curl -s -o /dev/null http://127.0.0.1:$(AZURITE_PORT)/; do sleep 1; done
 	cd storage/drivers/azblob && AZURITE_BLOB_URL='http://127.0.0.1:$(AZURITE_PORT)/{account}' go test -count=1 ./...; \
-		status=$$?; docker rm -f goapplib-azurite >/dev/null; exit $$status
+		status=$$?; docker rm -f $(AZURITE_NAME) >/dev/null; exit $$status
 
 # The timeout matters: a wasmhost export that blocks the event loop hangs rather than failing. The
 # test binary runs under an empty environment because wasm_exec_node.js copies the environment into

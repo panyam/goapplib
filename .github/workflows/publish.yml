@@ -1,3 +1,4 @@
+# local-ci: github-only. npm trusted publishing needs GitHub's OIDC token.
 name: Publish to npm
 
 # Publishes @panyam/tsappkit, @panyam/tsappkit-solid and @panyam/tsappkit-dock when a release tag
