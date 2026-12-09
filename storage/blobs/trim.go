@@ -90,9 +90,17 @@ func (c *Cached) Trim(ctx context.Context, maxBytes int64) (removed int, held in
 
 // touch marks h's local copy as read now, for Trim's order. A copy that can't be touched keeps its
 // old time, which only makes it an earlier candidate.
+// It goes through os.Root, as every Dir access does, since h may come from a request (#300).
 func (c *Cached) touch(h Hash) {
-	if p, err := c.local.Path(h); err == nil {
-		now := time.Now()
-		_ = os.Chtimes(p, now, now)
+	r, err := rel(h)
+	if err != nil {
+		return
 	}
+	root, err := os.OpenRoot(c.local.root)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	now := time.Now()
+	_ = root.Chtimes(r, now, now)
 }
