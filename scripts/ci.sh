@@ -84,11 +84,12 @@ go_pkgs=$(total '^ok[[:space:]]' make-test azurite exercise-storage)
 [ "$go_pkgs" = 0 ] || summary+=("$go_pkgs Go packages")
 ts_tests=$({ grep -hE '^[[:space:]]*Tests[[:space:]]+[0-9]+ passed' "$log_dir"/make-test.log 2>/dev/null || true; } | { grep -oE '[0-9]+ passed' || true; } | awk '{n += $1} END {print n + 0}')
 [ "$ts_tests" = 0 ] || summary+=("$ts_tests TS tests")
-checks=$(total '^PASS ' exercise-wasmhost exercise-islands exercise-worker-state exercise-tour)
-pending=$(total '^FAIL \(pending ' exercise-wasmhost exercise-islands exercise-worker-state exercise-tour)
+# The tour marks a check `ok` or `pending <ticket>`; the other exercises `PASS` or `FAIL (pending <ticket>)`.
+checks=$(total '^(PASS|ok) ' exercise-wasmhost exercise-islands exercise-worker-state exercise-tour)
+pending=$(total '^(FAIL \(pending|pending) ' exercise-wasmhost exercise-islands exercise-worker-state exercise-tour)
 [ "$checks" = 0 ] || summary+=("$checks exercise checks, $pending pending")
 [ "$failed" = 0 ] || summary+=("FAILED")
-line="local-ci-summary: $group: $(printf '%s, ' ${summary[@]+"${summary[@]}"} | sed 's/, $//')"
+line="local-ci-summary: $group: $(printf '%s, ' ${summary[@]+"${summary[@]}"} | sed 's/, $//; s/^$/no counts/')"
 echo "$line"
 [ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "$line" >>"$GITHUB_STEP_SUMMARY"
 exit "$failed"
