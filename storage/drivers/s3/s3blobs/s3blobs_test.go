@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	neturl "net/url"
 	"os"
 	"strings"
 	"sync"
@@ -162,6 +164,65 @@ func TestBearerCredentialsAreRefused(t *testing.T) {
 	}
 }
 
+func TestSignURLAsksForTheTypeAndHoldsForAWindow(t *testing.T) {
+	url, _, _ := fake(t)
+	clk := &clock{t: time.Date(2026, 12, 8, 10, 20, 0, 0, time.UTC)}
+	s := newStore(t, url, "s3://blobs/p", clk)
+	ctx := context.Background()
+	h, err := s.Put(ctx, strings.NewReader("layer"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutEncoded(ctx, h, "br", strings.NewReader("brotli")); err != nil {
+		t.Fatal(err)
+	}
+	opts := blobs.SignOptions{Type: "image/png"}
+	first, err := s.SignURL(ctx, h, "br", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := mustQuery(t, first)
+	for k, want := range map[string]string{
+		"response-content-type":     "image/png",
+		"response-content-encoding": "br",
+		"response-cache-control":    blobs.SignedCacheControl,
+		"X-Amz-Date":                "20261208T100000Z",
+		"X-Amz-Expires":             "7200",
+	} {
+		if got := q.Get(k); got != want {
+			t.Errorf("%s = %q, want %q", k, got, want)
+		}
+	}
+	clk.add(30 * time.Minute)
+	if again, _ := s.SignURL(ctx, h, "br", opts); again != first {
+		t.Errorf("the same window gave a new URL:\n%s\n%s", first, again)
+	}
+	clk.add(30 * time.Minute)
+	if next, _ := s.SignURL(ctx, h, "br", opts); next == first {
+		t.Error("the next window gave the same URL")
+	}
+}
+
+func TestSignURLNeedsCredentials(t *testing.T) {
+	url, _, _ := fake(t)
+	s, err := s3blobs.New(context.Background(), "s3://blobs", nil, s3blobs.WithS3Options(s3drv.WithEndpoint(url)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SignURL(context.Background(), blobs.HashOf(nil), "", blobs.SignOptions{}); !errors.Is(err, blobs.ErrUnsupported) {
+		t.Errorf("SignURL with nil creds = %v, want ErrUnsupported", err)
+	}
+}
+
+func mustQuery(t *testing.T, u string) neturl.Values {
+	t.Helper()
+	p, err := neturl.Parse(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p.Query()
+}
+
 // TestLiveS3 puts, reads and sweeps one blob in a real bucket. It skips unless STORAGE_LIVE_S3 is
 // "s3://<bucket>/<prefix>", and signs with the default credential chain.
 func TestLiveS3(t *testing.T) {
@@ -184,6 +245,19 @@ func TestLiveS3(t *testing.T) {
 	}
 	if ok, err := s.Has(ctx, h); !ok || err != nil {
 		t.Fatalf("Has = %v, %v", ok, err)
+	}
+	u, err := s.SignURL(ctx, h, "", blobs.SignOptions{Type: "text/plain"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Get(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !bytes.Equal(got, data) || resp.Header.Get("Content-Type") != "text/plain" {
+		t.Errorf("GET of the signed URL = %d %s %q, want the blob as text/plain", resp.StatusCode, resp.Header.Get("Content-Type"), got)
 	}
 	if n, err := s.Sweep(ctx, 0); err != nil || n < 1 {
 		t.Fatalf("Sweep with no referrers = %d, %v; want the test blob removed", n, err)

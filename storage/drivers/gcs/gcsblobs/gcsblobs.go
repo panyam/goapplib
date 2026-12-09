@@ -298,3 +298,9 @@ func (s *Store) err(key string, err error) error {
 }
 
 var _ blobs.Store = (*Store)(nil)
+
+// SignURL implements blobs.Store. It returns blobs.ErrUnsupported for now, so Handler streams GCS
+// blobs. Signing needs a service account key or IAM signBlob, which no app here has asked for.
+func (s *Store) SignURL(context.Context, blobs.Hash, string, blobs.SignOptions) (string, error) {
+	return "", blobs.ErrUnsupported
+}

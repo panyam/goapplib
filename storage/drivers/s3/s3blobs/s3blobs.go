@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
@@ -40,6 +41,7 @@ const writtenKey = "goapplib-written"
 // share one prefix.
 type Store struct {
 	c      *s3.Client
+	signs  bool // false with nil creds, which can't presign
 	bucket string
 	prefix string // "" or ending in "/"
 	tmp    string
@@ -85,7 +87,7 @@ func New(ctx context.Context, source string, creds mounts.Credentials, opts ...O
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{c: c, bucket: src.Bucket, tmp: o.tmp, now: o.now}
+	s := &Store{c: c, signs: creds != nil, bucket: src.Bucket, tmp: o.tmp, now: o.now}
 	if src.Prefix != "" {
 		s.prefix = src.Prefix + "/"
 	}
@@ -213,6 +215,57 @@ func (s *Store) OpenEncoded(ctx context.Context, h blobs.Hash, enc string) (io.R
 		return nil, 0, s.err(k, err)
 	}
 	return out.Body, aws.ToInt64(out.ContentLength), nil
+}
+
+// SignURL implements blobs.Store with a presigned GetObject, after a HeadObject that checks the
+// object is there. The URL asks S3 to answer with opts.Type, enc and blobs.SignedCacheControl.
+// It is signed at the start of the clock's window, as SignOptions.SignTimes describes, so one blob
+// gets one URL per window. A URL from temporary credentials, such as a role's, stops working when
+// they expire, even before its own expiry. Nil creds return blobs.ErrUnsupported.
+func (s *Store) SignURL(ctx context.Context, h blobs.Hash, enc string, opts blobs.SignOptions) (string, error) {
+	k, err := s.key(h)
+	if err != nil {
+		return "", err
+	}
+	if enc != "" {
+		ek, err := blobs.EncodedKey(h, enc)
+		if err != nil {
+			return "", err
+		}
+		k = s.prefix + ek
+	}
+	if !s.signs {
+		return "", blobs.ErrUnsupported
+	}
+	if _, err := s.c.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &s.bucket, Key: &k}); err != nil {
+		return "", s.err(k, err)
+	}
+	signed, expires := opts.SignTimes(s.now())
+	in := &s3.GetObjectInput{Bucket: &s.bucket, Key: &k, ResponseCacheControl: aws.String(blobs.SignedCacheControl)}
+	if opts.Type != "" {
+		in.ResponseContentType = &opts.Type
+	}
+	if enc != "" {
+		in.ResponseContentEncoding = &enc
+	}
+	req, err := s3.NewPresignClient(s.c, func(po *s3.PresignOptions) {
+		po.Expires = expires.Sub(signed)
+		po.Presigner = atTime{v4.NewSigner(func(so *v4.SignerOptions) { so.DisableURIPathEscaping = true }), signed}
+	}).PresignGetObject(ctx, in)
+	if err != nil {
+		return "", fmt.Errorf("%w: s3://%s/%s: presign: %v", mounts.ErrUnavailable, s.bucket, k, err)
+	}
+	return req.URL, nil
+}
+
+// atTime presigns as of a fixed time, the start of a window, in place of now.
+type atTime struct {
+	s3.HTTPPresignerV4
+	at time.Time
+}
+
+func (a atTime) PresignHTTP(ctx context.Context, creds aws.Credentials, r *http.Request, payloadHash, service, region string, _ time.Time, optFns ...func(*v4.SignerOptions)) (string, http.Header, error) {
+	return a.HTTPPresignerV4.PresignHTTP(ctx, creds, r, payloadHash, service, region, a.at, optFns...)
 }
 
 // Sweep implements blobs.Store. It lists the prefix once, and reads the metadata only of blobs no

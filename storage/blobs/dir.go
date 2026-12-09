@@ -328,3 +328,9 @@ func (d *Dir) Link(h Hash, to string) error {
 	}
 	return os.WriteFile(to, b, 0o600)
 }
+
+// SignURL implements Store. A Dir has no server of its own to sign for, so it returns
+// ErrUnsupported, and Handler streams its blobs.
+func (d *Dir) SignURL(context.Context, Hash, string, SignOptions) (string, error) {
+	return "", ErrUnsupported
+}

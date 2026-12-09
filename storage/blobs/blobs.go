@@ -62,6 +62,10 @@ var (
 	// '-', such as "br" or "gzip". Only such a name can be part of a key or a file name.
 	ErrInvalidEncoding = errors.New("blobs: invalid encoding name")
 
+	// ErrUnsupported means the store can't do what was asked, such as Dir asked for a signed URL.
+	// It wraps errors.ErrUnsupported, so either sentinel matches it.
+	ErrUnsupported = fmt.Errorf("blobs: %w", errors.ErrUnsupported)
+
 	// ErrInvalidManifest means a manifest has a path that is absolute, unclean or climbs out,
 	// a duplicate path, or a malformed hash.
 	ErrInvalidManifest = errors.New("blobs: invalid manifest")
@@ -97,6 +101,14 @@ type Store interface {
 	// OpenEncoded returns h's copy in enc and its size in bytes, or ErrNotFound when the store
 	// keeps no such copy.
 	OpenEncoded(ctx context.Context, h Hash, enc string) (io.ReadCloser, int64, error)
+
+	// SignURL returns a URL that lets anyone holding it read h's blob straight from the
+	// store, without this server, until a time opts.Window sets. enc names an encoded copy, or
+	// "" for the blob itself. The response carries opts.Type as its Content-Type and enc as its
+	// Content-Encoding. A missing blob or copy returns ErrNotFound. A store that can't sign, such
+	// as Dir, returns ErrUnsupported. Handler redirects to the URL when HandlerOptions.Redirect
+	// says to.
+	SignURL(ctx context.Context, h Hash, enc string, opts SignOptions) (string, error)
 
 	// Sweep removes each blob that no referrer names and that was written more than grace ago,
 	// with its encoded copies, and returns how many blobs it removed. The grace period spares a

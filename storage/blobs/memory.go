@@ -152,3 +152,8 @@ func (m *MemoryCache) Sweep(ctx context.Context, grace time.Duration, refs ...Re
 	m.mu.Unlock()
 	return n, err
 }
+
+// SignURL implements Store, by the store behind.
+func (m *MemoryCache) SignURL(ctx context.Context, h Hash, enc string, opts SignOptions) (string, error) {
+	return m.remote.SignURL(ctx, h, enc, opts)
+}

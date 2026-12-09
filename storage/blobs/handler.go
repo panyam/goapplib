@@ -1,6 +1,7 @@
 package blobs
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -24,6 +25,15 @@ type HandlerOptions struct {
 	// type. Nil, or an empty answer, sends application/octet-stream.
 	Type func(h Hash) string
 
+	// Redirect decides whether r gets a 302 to a URL from Store.SignURL, so the store sends the
+	// bytes and this server doesn't. FromNetworks builds one from address ranges, for clients
+	// that can reach the store, such as browsers on a VPN to a private storage account. Nil
+	// streams every request.
+	Redirect func(r *http.Request, h Hash) bool
+
+	// SignWindow is SignOptions.Window for a redirect's URL. Zero means DefaultSignWindow.
+	SignWindow time.Duration
+
 	// Encodings lists the encoded copies to look for, most preferred first. A request gets the
 	// first one it accepts that the store has, and the identity bytes otherwise. Nil means
 	// "br", "zstd", "gzip".
@@ -44,6 +54,11 @@ var defaultEncodings = []string{"br", "zstd", "gzip"}
 // Filer's blob goes out through http.ServeContent, which sends the file and answers Range
 // requests, and any other store's blob streams through a fixed buffer, with its size from Stat
 // and no Range support.
+//
+// When Redirect says yes, the handler signs a URL for the first accepted encoding the store has a
+// copy in, or else for the blob itself, and answers 302 with Cache-Control "private, no-store".
+// The answer depends on who asks, so a shared cache must not keep it. A store that returns
+// ErrUnsupported gets the request streamed as if Redirect had said no.
 //
 // A malformed hash answers 400, a refusal from Allow 403, and a missing blob 404. If the bytes
 // turn out not to match the hash after the headers have gone, the handler aborts the response,
@@ -70,7 +85,7 @@ func Handler(store Store, opts HandlerOptions) http.Handler {
 		}
 		ctx := r.Context()
 		hdr := w.Header()
-		hdr.Set("Cache-Control", "private, max-age=31536000, immutable")
+		hdr.Set("Cache-Control", SignedCacheControl)
 		hdr.Set("Vary", "Accept-Encoding")
 		hdr.Set("X-Content-Type-Options", "nosniff")
 		ctype := "application/octet-stream"
@@ -86,6 +101,21 @@ func Handler(store Store, opts HandlerOptions) http.Handler {
 			hdr.Set("ETag", tag)
 			w.WriteHeader(http.StatusNotModified)
 			return
+		}
+
+		if opts.Redirect != nil && opts.Redirect(r, h) {
+			sopts := SignOptions{Type: ctype, Window: opts.SignWindow}
+			if url, err := signFirst(ctx, store, h, accepted, sopts); err == nil {
+				hdr.Del("Vary")
+				hdr.Del("Content-Type")
+				hdr.Set("Cache-Control", "private, no-store")
+				hdr.Set("Location", url)
+				w.WriteHeader(http.StatusFound)
+				return
+			} else if !errors.Is(err, ErrUnsupported) {
+				fail(w, err)
+				return
+			}
 		}
 
 		for _, enc := range accepted {
@@ -133,6 +163,17 @@ func Handler(store Store, opts HandlerOptions) http.Handler {
 		defer rc.Close()
 		send(w, r, rc, n)
 	})
+}
+
+// signFirst signs a URL for the first of encs that h has a copy in, or for h's own bytes.
+func signFirst(ctx context.Context, store Store, h Hash, encs []string, opts SignOptions) (string, error) {
+	for _, enc := range encs {
+		url, err := store.SignURL(ctx, h, enc, opts)
+		if !errors.Is(err, ErrNotFound) {
+			return url, err
+		}
+	}
+	return store.SignURL(ctx, h, "", opts)
 }
 
 func etag(h Hash, enc string) string {

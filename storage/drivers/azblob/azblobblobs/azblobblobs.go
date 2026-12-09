@@ -21,13 +21,18 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
+	sdk "github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/bloberror"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blockblob"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/container"
+	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/sas"
+	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/service"
 	"github.com/panyam/goapplib/storage/blobs"
 	azdrv "github.com/panyam/goapplib/storage/drivers/azblob"
 	"github.com/panyam/goapplib/storage/mounts"
@@ -47,6 +52,15 @@ type Store struct {
 	prefix    string // "" or ending in "/"
 	tmp       string
 	now       func() time.Time
+
+	// SignURL signs with shared when the store signs with an account key, and otherwise with a
+	// user-delegation key from svc. Neither is set for nil creds.
+	shared *sas.SharedKeyCredential
+	svc    *service.Client
+
+	mu        sync.Mutex
+	delegated *service.UserDelegationCredential
+	keyExpiry time.Time
 }
 
 type options struct {
@@ -91,6 +105,18 @@ func New(_ context.Context, source string, creds mounts.Credentials, opts ...Opt
 		return nil, err
 	}
 	s := &Store{c: c.ServiceClient().NewContainerClient(cname), account: src.Bucket, container: cname, tmp: o.tmp, now: o.now}
+	switch k := creds.(type) {
+	case nil:
+	case azdrv.SharedKey:
+		s.shared, err = sdk.NewSharedKeyCredential(k.Account, k.Key)
+	case *azdrv.SharedKey:
+		s.shared, err = sdk.NewSharedKeyCredential(k.Account, k.Key)
+	default:
+		s.svc = c.ServiceClient()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %v", mounts.ErrInvalidArgument, source, err)
+	}
 	if prefix != "" {
 		s.prefix = prefix + "/"
 	}
@@ -222,6 +248,95 @@ func (s *Store) OpenEncoded(ctx context.Context, h blobs.Hash, enc string) (io.R
 		n = *resp.ContentLength
 	}
 	return resp.Body, n, nil
+}
+
+// SignURL implements blobs.Store with a read-only SAS for the blob, after a GetProperties that
+// checks the blob is there. The SAS asks Azure to answer with opts.Type, enc and
+// blobs.SignedCacheControl, and it expires as SignOptions.SignTimes says, so one blob gets one URL
+// per window.
+//
+// With an account key the store signs a service SAS. With an Entra credential, from a connection
+// or azblob.Credential, it signs a user-delegation SAS. That needs the "Storage Blob Delegator"
+// role on the account, or a role that includes it, as well as read access to the blob. The
+// delegation key is fetched once and reused until it would expire before a new URL, so a URL can
+// change mid-window when the key does. Nil creds return blobs.ErrUnsupported.
+func (s *Store) SignURL(ctx context.Context, h blobs.Hash, enc string, opts blobs.SignOptions) (string, error) {
+	k, err := s.key(h)
+	if err != nil {
+		return "", err
+	}
+	if enc != "" {
+		ek, err := blobs.EncodedKey(h, enc)
+		if err != nil {
+			return "", err
+		}
+		k = s.prefix + ek
+	}
+	if s.shared == nil && s.svc == nil {
+		return "", blobs.ErrUnsupported
+	}
+	bc := s.c.NewBlobClient(k)
+	if _, err := bc.GetProperties(ctx, nil); err != nil {
+		return "", s.err(k, err)
+	}
+	_, expires := opts.SignTimes(s.now())
+	v := sas.BlobSignatureValues{
+		Protocol:        sas.ProtocolHTTPS,
+		ExpiryTime:      expires,
+		Permissions:     (&sas.BlobPermissions{Read: true}).String(),
+		ContainerName:   s.container,
+		BlobName:        k,
+		CacheControl:    blobs.SignedCacheControl,
+		ContentEncoding: enc,
+		ContentType:     opts.Type,
+	}
+	if strings.HasPrefix(bc.URL(), "http://") {
+		v.Protocol = sas.ProtocolHTTPSandHTTP
+	}
+	var q sas.QueryParameters
+	if s.shared != nil {
+		q, err = v.SignWithSharedKey(s.shared)
+	} else {
+		var udc *service.UserDelegationCredential
+		if udc, err = s.delegation(ctx, expires); err == nil {
+			q, err = v.SignWithUserDelegation(udc)
+		}
+	}
+	if err != nil {
+		return "", s.err(k, err)
+	}
+	return bc.URL() + "?" + q.Encode(), nil
+}
+
+// maxDelegation is the longest a user-delegation key may live, by Azure's rules.
+const maxDelegation = 7 * 24 * time.Hour
+
+// delegation returns a user-delegation key valid until at least until. It asks Azure for one only
+// when the last one would expire first, and asks for a day past until, so one key covers many
+// windows.
+func (s *Store) delegation(ctx context.Context, until time.Time) (*service.UserDelegationCredential, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.delegated != nil && !s.keyExpiry.Before(until) {
+		return s.delegated, nil
+	}
+	now := s.now().UTC()
+	exp := until.Add(24 * time.Hour)
+	if exp.After(now.Add(maxDelegation)) {
+		exp = now.Add(maxDelegation)
+	}
+	if exp.Before(until) {
+		return nil, fmt.Errorf("%w: a URL until %s outlives a user-delegation key", mounts.ErrInvalidArgument, until.Format(time.RFC3339))
+	}
+	udc, err := s.svc.GetUserDelegationCredential(ctx, service.KeyInfo{
+		Start:  to.Ptr(now.Add(-5 * time.Minute).Format(sas.TimeFormat)),
+		Expiry: to.Ptr(exp.Format(sas.TimeFormat)),
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+	s.delegated, s.keyExpiry = udc, exp
+	return udc, nil
 }
 
 // Sweep implements blobs.Store. It lists the prefix once with each blob's metadata, so it learns
