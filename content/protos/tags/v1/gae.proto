@@ -1,20 +1,20 @@
 syntax = "proto3";
 package content.tags.v1;
 
-import "dal/v1/annotations.proto";
+import "protokit/dal/v1/annotations.proto";
 import "tags/v1/models.proto";
 
 option go_package = "github.com/panyam/goapplib/content/gen/datastore/tags/v1;tagsv1datastore";
 
 // TagDatastore is the Datastore model for Tag.
 message TagDatastore {
-  option (dal.v1.datastore_options) = {
+  option (protokit.dal.v1.datastore_options) = {
     source: "content.tags.v1.Tag"
     kind: "Tag"
   };
 
   // ID stored in key, not as property
-  string id = 1 [(dal.v1.column) = {
+  string id = 1 [(protokit.dal.v1.column) = {
     datastore_tags: ["-"]
   }];
 
@@ -28,7 +28,7 @@ message TagDatastore {
 
   // Visual
   string color = 7;
-  string description = 8 [(dal.v1.column) = {
+  string description = 8 [(protokit.dal.v1.column) = {
     datastore_tags: ["noindex"]
   }];
   int32 display_order = 9;
@@ -51,7 +51,7 @@ message TagDatastore {
 // Key is composite: tag_id + entity_id + tagged_by
 // This allows multiple users to independently apply/remove the same shared tag.
 message EntityTagDatastore {
-  option (dal.v1.datastore_options) = {
+  option (protokit.dal.v1.datastore_options) = {
     source: "content.tags.v1.EntityTag"
     kind: "EntityTag"
   };
@@ -64,7 +64,7 @@ message EntityTagDatastore {
 
 // TagUsageCountsDatastore is the Datastore model for denormalized tag counts.
 message TagUsageCountsDatastore {
-  option (dal.v1.datastore_options) = {
+  option (protokit.dal.v1.datastore_options) = {
     source: "content.tags.v1.TagUsageCounts"
     kind: "TagUsageCounts"
     implement_property_loader: true
@@ -75,7 +75,7 @@ message TagUsageCountsDatastore {
   int64 total_count = 2;
 
   // JSON-serialized map of name to count
-  map<string, int64> by_name = 3 [(dal.v1.column) = {
+  map<string, int64> by_name = 3 [(protokit.dal.v1.column) = {
     datastore_tags: ["noindex"]
   }];
 }
