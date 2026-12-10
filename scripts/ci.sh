@@ -18,7 +18,7 @@ groups_all=(test exercise-wasmhost exercise-islands exercise-worker-state exerci
 group=${1:-all}
 case " all ${groups_all[*]} " in *" $group "*) ;; *) echo "usage: $0 [all|${groups_all[*]// /|}]" >&2; exit 2 ;; esac
 
-log_dir=$(mktemp -d)
+log_dir=${LOCAL_CI_ARTIFACTS:-$(mktemp -d)}
 failed=0
 count() { grep -cE "$1" "$log_dir/$2.log" || true; }
 # step <name> <command...>: runs it with its output in the log folder, and prints one line.
