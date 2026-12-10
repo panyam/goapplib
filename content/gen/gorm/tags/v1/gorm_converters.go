@@ -3,7 +3,7 @@ package v1
 
 import (
 	v1 "github.com/panyam/goapplib/content/gen/go/tags/v1"
-	"github.com/panyam/protoc-gen-dal/pkg/converters"
+	"github.com/panyam/protokit/dal/pkg/converters"
 )
 
 // TagToTagGORM converts a v1.Tag to TagGORM.

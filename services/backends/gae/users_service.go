@@ -47,8 +47,8 @@ import (
 
 	"cloud.google.com/go/datastore"
 	v1 "github.com/panyam/goapplib/gen/go/goapplib/v1"
-	v1ds "github.com/panyam/goapplib/gen/datastore"
-	v1dal "github.com/panyam/goapplib/gen/datastore/dal"
+	v1ds "github.com/panyam/goapplib/gen/datastore/goapplib/v1/datastore"
+	v1dal "github.com/panyam/goapplib/gen/datastore/dal/goapplib/v1/datastore"
 	"github.com/panyam/goapplib/services"
 	tspb "google.golang.org/protobuf/types/known/timestamppb"
 )

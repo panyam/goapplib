@@ -4,7 +4,7 @@ package v1
 import (
 	v1 "github.com/panyam/goapplib/content/gen/go/collections/v1"
 
-	"github.com/panyam/protoc-gen-dal/pkg/converters"
+	"github.com/panyam/protokit/dal/pkg/converters"
 )
 
 // CollectionToCollectionDatastore converts a Collection to CollectionDatastore.

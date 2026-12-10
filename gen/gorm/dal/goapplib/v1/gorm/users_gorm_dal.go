@@ -2,10 +2,11 @@
 package dal
 
 import (
-	"errors"
-	gorm "github.com/panyam/goapplib/gen/gorm"
-	gormlib "gorm.io/gorm"
 	"context"
+	"errors"
+
+	gorm "github.com/panyam/goapplib/gen/gorm/goapplib/v1/gorm"
+	gormlib "gorm.io/gorm"
 )
 
 // UserGORMDAL provides database access helper methods for gorm.UserGORM.

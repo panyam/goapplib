@@ -46,8 +46,8 @@ import (
 	"time"
 
 	v1 "github.com/panyam/goapplib/gen/go/goapplib/v1"
-	v1gorm "github.com/panyam/goapplib/gen/gorm"
-	v1dal "github.com/panyam/goapplib/gen/gorm/dal"
+	v1gorm "github.com/panyam/goapplib/gen/gorm/goapplib/v1/gorm"
+	v1dal "github.com/panyam/goapplib/gen/gorm/dal/goapplib/v1/gorm"
 	"github.com/panyam/goapplib/services"
 	"gorm.io/gorm"
 )

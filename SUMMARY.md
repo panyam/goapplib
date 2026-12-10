@@ -129,7 +129,7 @@ Complete user management with pluggable storage backends:
 - **Storage abstraction**: `UserStorageProvider` interface for backend implementations
 - **Multiple backends**: FileSystem (dev), GORM/PostgreSQL (production), Google Datastore (GAE)
 - **Proto-defined**: User message with extensible `extras` field for app-specific data
-- **Generated DAL**: Uses protoc-gen-dal for type-safe database access
+- **Generated DAL**: Uses protokit/dal (github.com/panyam/protokit/dal) for type-safe database access
 
 ```go
 // FileSystem backend (development)
