@@ -1,19 +1,19 @@
 syntax = "proto3";
 package content.likes.v1;
 
-import "dal/v1/annotations.proto";
+import "protokit/dal/v1/annotations.proto";
 import "likes/v1/models.proto";
 
 option go_package = "github.com/panyam/goapplib/content/gen/datastore/likes/v1;likesv1datastore";
 
 // ReactionTypeDatastore is the Datastore model for ReactionType.
 message ReactionTypeDatastore {
-  option (dal.v1.datastore_options) = {
+  option (protokit.dal.v1.datastore_options) = {
     source: "content.likes.v1.ReactionType"
     kind: "ReactionType"
   };
 
-  string id = 1 [(dal.v1.column) = {
+  string id = 1 [(protokit.dal.v1.column) = {
     datastore_tags: ["-"]
   }];
   string name = 2;
@@ -25,12 +25,12 @@ message ReactionTypeDatastore {
 
 // LikeDatastore is the Datastore model for Like.
 message LikeDatastore {
-  option (dal.v1.datastore_options) = {
+  option (protokit.dal.v1.datastore_options) = {
     source: "content.likes.v1.Like"
     kind: "Like"
   };
 
-  string id = 1 [(dal.v1.column) = {
+  string id = 1 [(protokit.dal.v1.column) = {
     datastore_tags: ["-"]
   }];
   string entity_id = 2;
@@ -40,7 +40,7 @@ message LikeDatastore {
 
 // LikeCountsDatastore is the Datastore model for denormalized like counts.
 message LikeCountsDatastore {
-  option (dal.v1.datastore_options) = {
+  option (protokit.dal.v1.datastore_options) = {
     source: "content.likes.v1.LikeCounts"
     kind: "LikeCounts"
     implement_property_loader: true
@@ -50,7 +50,7 @@ message LikeCountsDatastore {
   string entity_id = 1;
   int64 total_count = 2;
   // JSON-serialized map of reaction type to count
-  map<string, int64> by_reaction_type = 3 [(dal.v1.column) = {
+  map<string, int64> by_reaction_type = 3 [(protokit.dal.v1.column) = {
     datastore_tags: ["noindex"]
   }];
 }

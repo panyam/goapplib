@@ -11,7 +11,7 @@ import (
 	sync "sync"
 	unsafe "unsafe"
 
-	_ "github.com/panyam/protokit/dal/protos/gen/dal/v1"
+	_ "github.com/panyam/protokit/dal/protos/gen/protokit/dal/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 )
@@ -321,7 +321,7 @@ var File_tags_v1_gorm_proto protoreflect.FileDescriptor
 
 const file_tags_v1_gorm_proto_rawDesc = "" +
 	"\n" +
-	"\x12tags/v1/gorm.proto\x12\x0fcontent.tags.v1\x1a\x18dal/v1/annotations.proto\x1a\x14tags/v1/models.proto\"\x8e\a\n" +
+	"\x12tags/v1/gorm.proto\x12\x0fcontent.tags.v1\x1a!protokit/dal/v1/annotations.proto\x1a\x14tags/v1/models.proto\"\x8e\a\n" +
 	"\aTagGORM\x12 \n" +
 	"\x02id\x18\x01 \x01(\tB\x10\x92\xa6\x1d\fR\n" +
 	"primaryKeyR\x02id\x12>\n" +

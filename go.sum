@@ -73,8 +73,8 @@ github.com/panyam/goutils v0.1.17 h1:zHyDnNJKnDNu8ph2GJkrmEwdGY7xTRSyGPJe2xD6fHA
 github.com/panyam/goutils v0.1.17/go.mod h1:MyqYmsQontfyecNECIJzUIuI2Lpv7b/tkUvomL9XUWE=
 github.com/panyam/oneauth v0.4.1 h1:+huIDO6J9EZhMOqCjG9+CUFhFiGBttQ9yMW4E7J0UlQ=
 github.com/panyam/oneauth v0.4.1/go.mod h1:WgM6Qm2nn6qkxbxw3N9G3heSMlQVr+lFinn/vqwUNz4=
-github.com/panyam/protokit/dal v0.1.0 h1:uLagC/NFJ/pf9B+DHAkEqsewikgLQDhgUcenWz4V0cE=
-github.com/panyam/protokit/dal v0.1.0/go.mod h1:PsUl/pQjnYpa2/cUvQ4ftJkO+Eq1MiW42DPqqxHYQWM=
+github.com/panyam/protokit/dal v0.2.0 h1:sn93oVqYFeemW8aNtIeaX86U3H8S8ovswCcqEVji1PA=
+github.com/panyam/protokit/dal v0.2.0/go.mod h1:PsUl/pQjnYpa2/cUvQ4ftJkO+Eq1MiW42DPqqxHYQWM=
 github.com/panyam/templar v0.1.7 h1:mFuKWtReNBvacHTBpGTONt8asxaVfYEFd47LYmtvOvc=
 github.com/panyam/templar v0.1.7/go.mod h1:6rSi3K1a3XPIl258Y8L++mdUwGkDJ/TeFkzAO0nXed8=
 github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 h1:GFCKgmp0tecUJ0sJuv4pzYCqS9+RGSn52M3FUwPs+uo=

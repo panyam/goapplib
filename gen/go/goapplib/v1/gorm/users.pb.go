@@ -7,15 +7,14 @@
 package goapplibv1
 
 import (
-	reflect "reflect"
-	sync "sync"
-	unsafe "unsafe"
-
 	_ "github.com/panyam/goapplib/gen/go/goapplib/v1"
-	_ "github.com/panyam/protokit/dal/protos/gen/dal/v1"
+	_ "github.com/panyam/protokit/dal/protos/gen/protokit/dal/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	_ "google.golang.org/protobuf/types/known/structpb"
+	reflect "reflect"
+	sync "sync"
+	unsafe "unsafe"
 )
 
 const (
@@ -201,7 +200,7 @@ var File_goapplib_v1_gorm_users_proto protoreflect.FileDescriptor
 
 const file_goapplib_v1_gorm_users_proto_rawDesc = "" +
 	"\n" +
-	"\x1cgoapplib/v1/gorm/users.proto\x12\vgoapplib.v1\x1a\x18dal/v1/annotations.proto\x1a\x17goapplib/v1/users.proto\x1a\x1cgoogle/protobuf/struct.proto\",\n" +
+	"\x1cgoapplib/v1/gorm/users.proto\x12\vgoapplib.v1\x1a!protokit/dal/v1/annotations.proto\x1a\x17goapplib/v1/users.proto\x1a\x1cgoogle/protobuf/struct.proto\",\n" +
 	"\n" +
 	"StructGORM:\x1eʦ\x1d\x1a\n" +
 	"\x16google.protobuf.Struct \x01\"*\n" +
