@@ -5,6 +5,7 @@ Maintained by /checkpoint: one thread per branch, pruned when the branch merges.
 
 ## At a glance
 
+- 2026-12-10: CI runs in `CI_MODE=local` on local-ci v0.5.0 (PR #331): local-ci-serve on this Mac runs `make ci` for pushes and new heads of main, and a fork's PR still runs on GitHub. Dashboard: http://localci:7317, pipeline: http://localci:7317/pipeline.
 - No active mission. #312 (`blobs` SignedBy) is the ready P2. #322 has no priority yet; release.sh tagged dsmigrate again on v0.8.23.
 - v0.8.23 is the latest tag (2026-12-09). CI's `windows` job runs the storage tests on Windows, and its first run fixed `Dir.Put`'s concurrent-rename race and the folder `fs.FS`'s backslash names (#325, closing #324). agni upgrades in panyam/agni#2321, under its mission panyam/agni#2275.
 - Consumer tickets still open from earlier releases: panyam/agni#2166 (seeds and build id), panyam/leetcoach#48, and panyam/thambura#213 (vendored templates; thambura and excaliframe still vendor `ProfilePage.html`, and their next copy needs `path` in their FuncMap). panyam/templar#14 (re-rendering a loaded template) is open there.
