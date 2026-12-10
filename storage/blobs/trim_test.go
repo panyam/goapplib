@@ -87,3 +87,51 @@ func fileExists(p string) bool {
 	_, err := os.Stat(p)
 	return err == nil
 }
+
+// A view's file is a hard link to its copy, so it shares the copy's mtime. Reading the copy through
+// Open or Link, or putting the same bytes again, must leave that mtime alone, or a reader that
+// stamps the view's file by its mtime sees an edit nobody made (agni#2327).
+func TestReadingACopyKeepsItsViewsMtime(t *testing.T) {
+	ctx := context.Background()
+	local, err := NewDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := NewCached(NewMemory(), local)
+	body := bytes.Repeat([]byte{'v'}, 1000)
+	h, err := c.Put(ctx, bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	view := filepath.Join(t.TempDir(), "view")
+	if err := c.Link(h, view); err != nil {
+		t.Fatal(err)
+	}
+	written := time.Now().Add(-time.Hour).Truncate(time.Second)
+	if err := os.Chtimes(view, written, written); err != nil {
+		t.Fatal(err)
+	}
+	reads := map[string]func() error{
+		"Open": func() error {
+			rc, err := c.Open(ctx, h)
+			if err == nil {
+				rc.Close()
+			}
+			return err
+		},
+		"Link": func() error { return c.Link(h, filepath.Join(t.TempDir(), "again")) },
+		"Put":  func() error { _, err := c.Put(ctx, bytes.NewReader(body)); return err },
+	}
+	for name, read := range reads {
+		if err := read(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		fi, err := os.Stat(view)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !fi.ModTime().Equal(written) {
+			t.Errorf("after %s the view's file has mtime %v, want %v", name, fi.ModTime(), written)
+		}
+	}
+}

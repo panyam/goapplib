@@ -58,7 +58,7 @@ func (c *Cached) Trim(ctx context.Context, maxBytes int64) (removed int, held in
 		b.files = append(b.files, p)
 		b.size += fi.Size()
 		if !encoded || enc == "" {
-			b.read = fi.ModTime()
+			b.read = lastUsed(fi)
 			b.keep = b.keep || linkCount(root, p, fi) > 1
 		}
 		return nil
@@ -101,6 +101,5 @@ func (c *Cached) touch(h Hash) {
 		return
 	}
 	defer root.Close()
-	now := time.Now()
-	_ = root.Chtimes(r, now, now)
+	_ = markUsed(root.Chtimes, root.Stat, r)
 }
