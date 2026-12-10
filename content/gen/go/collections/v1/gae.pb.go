@@ -11,7 +11,7 @@ import (
 	sync "sync"
 	unsafe "unsafe"
 
-	_ "github.com/panyam/protokit/dal/protos/gen/dal/v1"
+	_ "github.com/panyam/protokit/dal/protos/gen/protokit/dal/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 )
@@ -146,7 +146,7 @@ var File_collections_v1_gae_proto protoreflect.FileDescriptor
 
 const file_collections_v1_gae_proto_rawDesc = "" +
 	"\n" +
-	"\x18collections/v1/gae.proto\x12\x16content.collections.v1\x1a\x18dal/v1/annotations.proto\x1a\x1bcollections/v1/models.proto\"\xdc\x01\n" +
+	"\x18collections/v1/gae.proto\x12\x16content.collections.v1\x1a!protokit/dal/v1/annotations.proto\x1a\x1bcollections/v1/models.proto\"\xdc\x01\n" +
 	"\x13CollectionDatastore\x12\x17\n" +
 	"\x02id\x18\x01 \x01(\tB\a\x92\xa6\x1d\x03r\x01-R\x02id\x12/\n" +
 	"\vdescription\x18\x04 \x01(\tB\r\x92\xa6\x1d\tr\anoindexR\vdescription\x12!\n" +

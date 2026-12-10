@@ -16,18 +16,17 @@
 // versions:
 // 	protoc-gen-go v1.36.12
 // 	protoc        (unknown)
-// source: dal/v1/annotations.proto
+// source: protokit/dal/v1/annotations.proto
 
-package v1
+package dalv1
 
 import (
-	reflect "reflect"
-	sync "sync"
-	unsafe "unsafe"
-
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	descriptorpb "google.golang.org/protobuf/types/descriptorpb"
+	reflect "reflect"
+	sync "sync"
+	unsafe "unsafe"
 )
 
 const (
@@ -77,11 +76,11 @@ func (x ReferentialAction) String() string {
 }
 
 func (ReferentialAction) Descriptor() protoreflect.EnumDescriptor {
-	return file_dal_v1_annotations_proto_enumTypes[0].Descriptor()
+	return file_protokit_dal_v1_annotations_proto_enumTypes[0].Descriptor()
 }
 
 func (ReferentialAction) Type() protoreflect.EnumType {
-	return &file_dal_v1_annotations_proto_enumTypes[0]
+	return &file_protokit_dal_v1_annotations_proto_enumTypes[0]
 }
 
 func (x ReferentialAction) Number() protoreflect.EnumNumber {
@@ -90,7 +89,7 @@ func (x ReferentialAction) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ReferentialAction.Descriptor instead.
 func (ReferentialAction) EnumDescriptor() ([]byte, []int) {
-	return file_dal_v1_annotations_proto_rawDescGZIP(), []int{0}
+	return file_protokit_dal_v1_annotations_proto_rawDescGZIP(), []int{0}
 }
 
 // Configuration for table mapping
@@ -111,7 +110,7 @@ type TableOptions struct {
 
 func (x *TableOptions) Reset() {
 	*x = TableOptions{}
-	mi := &file_dal_v1_annotations_proto_msgTypes[0]
+	mi := &file_protokit_dal_v1_annotations_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -123,7 +122,7 @@ func (x *TableOptions) String() string {
 func (*TableOptions) ProtoMessage() {}
 
 func (x *TableOptions) ProtoReflect() protoreflect.Message {
-	mi := &file_dal_v1_annotations_proto_msgTypes[0]
+	mi := &file_protokit_dal_v1_annotations_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -136,7 +135,7 @@ func (x *TableOptions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TableOptions.ProtoReflect.Descriptor instead.
 func (*TableOptions) Descriptor() ([]byte, []int) {
-	return file_dal_v1_annotations_proto_rawDescGZIP(), []int{0}
+	return file_protokit_dal_v1_annotations_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *TableOptions) GetName() string {
@@ -217,7 +216,7 @@ type ColumnOptions struct {
 
 func (x *ColumnOptions) Reset() {
 	*x = ColumnOptions{}
-	mi := &file_dal_v1_annotations_proto_msgTypes[1]
+	mi := &file_protokit_dal_v1_annotations_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -229,7 +228,7 @@ func (x *ColumnOptions) String() string {
 func (*ColumnOptions) ProtoMessage() {}
 
 func (x *ColumnOptions) ProtoReflect() protoreflect.Message {
-	mi := &file_dal_v1_annotations_proto_msgTypes[1]
+	mi := &file_protokit_dal_v1_annotations_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -242,7 +241,7 @@ func (x *ColumnOptions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ColumnOptions.ProtoReflect.Descriptor instead.
 func (*ColumnOptions) Descriptor() ([]byte, []int) {
-	return file_dal_v1_annotations_proto_rawDescGZIP(), []int{1}
+	return file_protokit_dal_v1_annotations_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *ColumnOptions) GetName() string {
@@ -321,7 +320,7 @@ type ConverterFunc struct {
 
 func (x *ConverterFunc) Reset() {
 	*x = ConverterFunc{}
-	mi := &file_dal_v1_annotations_proto_msgTypes[2]
+	mi := &file_protokit_dal_v1_annotations_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -333,7 +332,7 @@ func (x *ConverterFunc) String() string {
 func (*ConverterFunc) ProtoMessage() {}
 
 func (x *ConverterFunc) ProtoReflect() protoreflect.Message {
-	mi := &file_dal_v1_annotations_proto_msgTypes[2]
+	mi := &file_protokit_dal_v1_annotations_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -346,7 +345,7 @@ func (x *ConverterFunc) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConverterFunc.ProtoReflect.Descriptor instead.
 func (*ConverterFunc) Descriptor() ([]byte, []int) {
-	return file_dal_v1_annotations_proto_rawDescGZIP(), []int{2}
+	return file_protokit_dal_v1_annotations_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ConverterFunc) GetPackage() string {
@@ -389,7 +388,7 @@ type IndexOptions struct {
 
 func (x *IndexOptions) Reset() {
 	*x = IndexOptions{}
-	mi := &file_dal_v1_annotations_proto_msgTypes[3]
+	mi := &file_protokit_dal_v1_annotations_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -401,7 +400,7 @@ func (x *IndexOptions) String() string {
 func (*IndexOptions) ProtoMessage() {}
 
 func (x *IndexOptions) ProtoReflect() protoreflect.Message {
-	mi := &file_dal_v1_annotations_proto_msgTypes[3]
+	mi := &file_protokit_dal_v1_annotations_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -414,7 +413,7 @@ func (x *IndexOptions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IndexOptions.ProtoReflect.Descriptor instead.
 func (*IndexOptions) Descriptor() ([]byte, []int) {
-	return file_dal_v1_annotations_proto_rawDescGZIP(), []int{3}
+	return file_protokit_dal_v1_annotations_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *IndexOptions) GetName() string {
@@ -458,9 +457,9 @@ type ForeignKeyOptions struct {
 	// Referenced table and column (e.g., "authors.id")
 	References string `protobuf:"bytes,1,opt,name=references,proto3" json:"references,omitempty"`
 	// Action on delete
-	OnDelete ReferentialAction `protobuf:"varint,2,opt,name=on_delete,json=onDelete,proto3,enum=dal.v1.ReferentialAction" json:"on_delete,omitempty"`
+	OnDelete ReferentialAction `protobuf:"varint,2,opt,name=on_delete,json=onDelete,proto3,enum=protokit.dal.v1.ReferentialAction" json:"on_delete,omitempty"`
 	// Action on update
-	OnUpdate ReferentialAction `protobuf:"varint,3,opt,name=on_update,json=onUpdate,proto3,enum=dal.v1.ReferentialAction" json:"on_update,omitempty"`
+	OnUpdate ReferentialAction `protobuf:"varint,3,opt,name=on_update,json=onUpdate,proto3,enum=protokit.dal.v1.ReferentialAction" json:"on_update,omitempty"`
 	// Foreign key constraint name
 	ConstraintName string `protobuf:"bytes,4,opt,name=constraint_name,json=constraintName,proto3" json:"constraint_name,omitempty"`
 	unknownFields  protoimpl.UnknownFields
@@ -469,7 +468,7 @@ type ForeignKeyOptions struct {
 
 func (x *ForeignKeyOptions) Reset() {
 	*x = ForeignKeyOptions{}
-	mi := &file_dal_v1_annotations_proto_msgTypes[4]
+	mi := &file_protokit_dal_v1_annotations_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -481,7 +480,7 @@ func (x *ForeignKeyOptions) String() string {
 func (*ForeignKeyOptions) ProtoMessage() {}
 
 func (x *ForeignKeyOptions) ProtoReflect() protoreflect.Message {
-	mi := &file_dal_v1_annotations_proto_msgTypes[4]
+	mi := &file_protokit_dal_v1_annotations_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -494,7 +493,7 @@ func (x *ForeignKeyOptions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForeignKeyOptions.ProtoReflect.Descriptor instead.
 func (*ForeignKeyOptions) Descriptor() ([]byte, []int) {
-	return file_dal_v1_annotations_proto_rawDescGZIP(), []int{4}
+	return file_protokit_dal_v1_annotations_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ForeignKeyOptions) GetReferences() string {
@@ -552,7 +551,7 @@ type GormOptions struct {
 
 func (x *GormOptions) Reset() {
 	*x = GormOptions{}
-	mi := &file_dal_v1_annotations_proto_msgTypes[5]
+	mi := &file_protokit_dal_v1_annotations_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -564,7 +563,7 @@ func (x *GormOptions) String() string {
 func (*GormOptions) ProtoMessage() {}
 
 func (x *GormOptions) ProtoReflect() protoreflect.Message {
-	mi := &file_dal_v1_annotations_proto_msgTypes[5]
+	mi := &file_protokit_dal_v1_annotations_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -577,7 +576,7 @@ func (x *GormOptions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GormOptions.ProtoReflect.Descriptor instead.
 func (*GormOptions) Descriptor() ([]byte, []int) {
-	return file_dal_v1_annotations_proto_rawDescGZIP(), []int{5}
+	return file_protokit_dal_v1_annotations_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *GormOptions) GetSource() string {
@@ -630,7 +629,7 @@ type PostgresOptions struct {
 
 func (x *PostgresOptions) Reset() {
 	*x = PostgresOptions{}
-	mi := &file_dal_v1_annotations_proto_msgTypes[6]
+	mi := &file_protokit_dal_v1_annotations_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -642,7 +641,7 @@ func (x *PostgresOptions) String() string {
 func (*PostgresOptions) ProtoMessage() {}
 
 func (x *PostgresOptions) ProtoReflect() protoreflect.Message {
-	mi := &file_dal_v1_annotations_proto_msgTypes[6]
+	mi := &file_protokit_dal_v1_annotations_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -655,7 +654,7 @@ func (x *PostgresOptions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PostgresOptions.ProtoReflect.Descriptor instead.
 func (*PostgresOptions) Descriptor() ([]byte, []int) {
-	return file_dal_v1_annotations_proto_rawDescGZIP(), []int{6}
+	return file_protokit_dal_v1_annotations_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *PostgresOptions) GetSource() string {
@@ -709,7 +708,7 @@ type DatastoreOptions struct {
 
 func (x *DatastoreOptions) Reset() {
 	*x = DatastoreOptions{}
-	mi := &file_dal_v1_annotations_proto_msgTypes[7]
+	mi := &file_protokit_dal_v1_annotations_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -721,7 +720,7 @@ func (x *DatastoreOptions) String() string {
 func (*DatastoreOptions) ProtoMessage() {}
 
 func (x *DatastoreOptions) ProtoReflect() protoreflect.Message {
-	mi := &file_dal_v1_annotations_proto_msgTypes[7]
+	mi := &file_protokit_dal_v1_annotations_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -734,7 +733,7 @@ func (x *DatastoreOptions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DatastoreOptions.ProtoReflect.Descriptor instead.
 func (*DatastoreOptions) Descriptor() ([]byte, []int) {
-	return file_dal_v1_annotations_proto_rawDescGZIP(), []int{7}
+	return file_protokit_dal_v1_annotations_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *DatastoreOptions) GetKind() string {
@@ -799,7 +798,7 @@ type FirestoreOptions struct {
 
 func (x *FirestoreOptions) Reset() {
 	*x = FirestoreOptions{}
-	mi := &file_dal_v1_annotations_proto_msgTypes[8]
+	mi := &file_protokit_dal_v1_annotations_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -811,7 +810,7 @@ func (x *FirestoreOptions) String() string {
 func (*FirestoreOptions) ProtoMessage() {}
 
 func (x *FirestoreOptions) ProtoReflect() protoreflect.Message {
-	mi := &file_dal_v1_annotations_proto_msgTypes[8]
+	mi := &file_protokit_dal_v1_annotations_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -824,7 +823,7 @@ func (x *FirestoreOptions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FirestoreOptions.ProtoReflect.Descriptor instead.
 func (*FirestoreOptions) Descriptor() ([]byte, []int) {
-	return file_dal_v1_annotations_proto_rawDescGZIP(), []int{8}
+	return file_protokit_dal_v1_annotations_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *FirestoreOptions) GetSource() string {
@@ -856,7 +855,7 @@ type MongoDBOptions struct {
 
 func (x *MongoDBOptions) Reset() {
 	*x = MongoDBOptions{}
-	mi := &file_dal_v1_annotations_proto_msgTypes[9]
+	mi := &file_protokit_dal_v1_annotations_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -868,7 +867,7 @@ func (x *MongoDBOptions) String() string {
 func (*MongoDBOptions) ProtoMessage() {}
 
 func (x *MongoDBOptions) ProtoReflect() protoreflect.Message {
-	mi := &file_dal_v1_annotations_proto_msgTypes[9]
+	mi := &file_protokit_dal_v1_annotations_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -881,7 +880,7 @@ func (x *MongoDBOptions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MongoDBOptions.ProtoReflect.Descriptor instead.
 func (*MongoDBOptions) Descriptor() ([]byte, []int) {
-	return file_dal_v1_annotations_proto_rawDescGZIP(), []int{9}
+	return file_protokit_dal_v1_annotations_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *MongoDBOptions) GetSource() string {
@@ -905,151 +904,151 @@ func (x *MongoDBOptions) GetDatabase() string {
 	return ""
 }
 
-var file_dal_v1_annotations_proto_extTypes = []protoimpl.ExtensionInfo{
+var file_protokit_dal_v1_annotations_proto_extTypes = []protoimpl.ExtensionInfo{
 	{
 		ExtendedType:  (*descriptorpb.MessageOptions)(nil),
 		ExtensionType: (*TableOptions)(nil),
 		Field:         60001,
-		Name:          "dal.v1.table",
+		Name:          "protokit.dal.v1.table",
 		Tag:           "bytes,60001,opt,name=table",
-		Filename:      "dal/v1/annotations.proto",
+		Filename:      "protokit/dal/v1/annotations.proto",
 	},
 	{
 		ExtendedType:  (*descriptorpb.FieldOptions)(nil),
 		ExtensionType: (*ColumnOptions)(nil),
 		Field:         60002,
-		Name:          "dal.v1.column",
+		Name:          "protokit.dal.v1.column",
 		Tag:           "bytes,60002,opt,name=column",
-		Filename:      "dal/v1/annotations.proto",
+		Filename:      "protokit/dal/v1/annotations.proto",
 	},
 	{
 		ExtendedType:  (*descriptorpb.MessageOptions)(nil),
 		ExtensionType: ([]*IndexOptions)(nil),
 		Field:         60003,
-		Name:          "dal.v1.index",
+		Name:          "protokit.dal.v1.index",
 		Tag:           "bytes,60003,rep,name=index",
-		Filename:      "dal/v1/annotations.proto",
+		Filename:      "protokit/dal/v1/annotations.proto",
 	},
 	{
 		ExtendedType:  (*descriptorpb.FieldOptions)(nil),
 		ExtensionType: (*IndexOptions)(nil),
 		Field:         60004,
-		Name:          "dal.v1.field_index",
+		Name:          "protokit.dal.v1.field_index",
 		Tag:           "bytes,60004,opt,name=field_index",
-		Filename:      "dal/v1/annotations.proto",
+		Filename:      "protokit/dal/v1/annotations.proto",
 	},
 	{
 		ExtendedType:  (*descriptorpb.FieldOptions)(nil),
 		ExtensionType: (*ForeignKeyOptions)(nil),
 		Field:         60005,
-		Name:          "dal.v1.foreign_key",
+		Name:          "protokit.dal.v1.foreign_key",
 		Tag:           "bytes,60005,opt,name=foreign_key",
-		Filename:      "dal/v1/annotations.proto",
+		Filename:      "protokit/dal/v1/annotations.proto",
 	},
 	{
 		ExtendedType:  (*descriptorpb.MessageOptions)(nil),
 		ExtensionType: (*bool)(nil),
 		Field:         60006,
-		Name:          "dal.v1.skip_dal",
+		Name:          "protokit.dal.v1.skip_dal",
 		Tag:           "varint,60006,opt,name=skip_dal",
-		Filename:      "dal/v1/annotations.proto",
+		Filename:      "protokit/dal/v1/annotations.proto",
 	},
 	{
 		ExtendedType:  (*descriptorpb.FieldOptions)(nil),
 		ExtensionType: (*bool)(nil),
 		Field:         60007,
-		Name:          "dal.v1.skip_field",
+		Name:          "protokit.dal.v1.skip_field",
 		Tag:           "varint,60007,opt,name=skip_field",
-		Filename:      "dal/v1/annotations.proto",
+		Filename:      "protokit/dal/v1/annotations.proto",
 	},
 	{
 		ExtendedType:  (*descriptorpb.MessageOptions)(nil),
 		ExtensionType: (*PostgresOptions)(nil),
 		Field:         60008,
-		Name:          "dal.v1.postgres",
+		Name:          "protokit.dal.v1.postgres",
 		Tag:           "bytes,60008,opt,name=postgres",
-		Filename:      "dal/v1/annotations.proto",
+		Filename:      "protokit/dal/v1/annotations.proto",
 	},
 	{
 		ExtendedType:  (*descriptorpb.MessageOptions)(nil),
 		ExtensionType: (*GormOptions)(nil),
 		Field:         60009,
-		Name:          "dal.v1.gorm",
+		Name:          "protokit.dal.v1.gorm",
 		Tag:           "bytes,60009,opt,name=gorm",
-		Filename:      "dal/v1/annotations.proto",
+		Filename:      "protokit/dal/v1/annotations.proto",
 	},
 	{
 		ExtendedType:  (*descriptorpb.MessageOptions)(nil),
 		ExtensionType: (*DatastoreOptions)(nil),
 		Field:         60010,
-		Name:          "dal.v1.datastore_options",
+		Name:          "protokit.dal.v1.datastore_options",
 		Tag:           "bytes,60010,opt,name=datastore_options",
-		Filename:      "dal/v1/annotations.proto",
+		Filename:      "protokit/dal/v1/annotations.proto",
 	},
 	{
 		ExtendedType:  (*descriptorpb.MessageOptions)(nil),
 		ExtensionType: (*FirestoreOptions)(nil),
 		Field:         60011,
-		Name:          "dal.v1.firestore",
+		Name:          "protokit.dal.v1.firestore",
 		Tag:           "bytes,60011,opt,name=firestore",
-		Filename:      "dal/v1/annotations.proto",
+		Filename:      "protokit/dal/v1/annotations.proto",
 	},
 	{
 		ExtendedType:  (*descriptorpb.MessageOptions)(nil),
 		ExtensionType: (*MongoDBOptions)(nil),
 		Field:         60012,
-		Name:          "dal.v1.mongodb",
+		Name:          "protokit.dal.v1.mongodb",
 		Tag:           "bytes,60012,opt,name=mongodb",
-		Filename:      "dal/v1/annotations.proto",
+		Filename:      "protokit/dal/v1/annotations.proto",
 	},
 }
 
 // Extension fields to descriptorpb.MessageOptions.
 var (
-	// optional dal.v1.TableOptions table = 60001;
-	E_Table = &file_dal_v1_annotations_proto_extTypes[0]
-	// repeated dal.v1.IndexOptions index = 60003;
-	E_Index = &file_dal_v1_annotations_proto_extTypes[2]
+	// optional protokit.dal.v1.TableOptions table = 60001;
+	E_Table = &file_protokit_dal_v1_annotations_proto_extTypes[0]
+	// repeated protokit.dal.v1.IndexOptions index = 60003;
+	E_Index = &file_protokit_dal_v1_annotations_proto_extTypes[2]
 	// optional bool skip_dal = 60006;
-	E_SkipDal = &file_dal_v1_annotations_proto_extTypes[5]
-	// optional dal.v1.PostgresOptions postgres = 60008;
-	E_Postgres = &file_dal_v1_annotations_proto_extTypes[7]
-	// optional dal.v1.GormOptions gorm = 60009;
-	E_Gorm = &file_dal_v1_annotations_proto_extTypes[8]
-	// optional dal.v1.DatastoreOptions datastore_options = 60010;
-	E_DatastoreOptions = &file_dal_v1_annotations_proto_extTypes[9]
-	// optional dal.v1.FirestoreOptions firestore = 60011;
-	E_Firestore = &file_dal_v1_annotations_proto_extTypes[10]
-	// optional dal.v1.MongoDBOptions mongodb = 60012;
-	E_Mongodb = &file_dal_v1_annotations_proto_extTypes[11]
+	E_SkipDal = &file_protokit_dal_v1_annotations_proto_extTypes[5]
+	// optional protokit.dal.v1.PostgresOptions postgres = 60008;
+	E_Postgres = &file_protokit_dal_v1_annotations_proto_extTypes[7]
+	// optional protokit.dal.v1.GormOptions gorm = 60009;
+	E_Gorm = &file_protokit_dal_v1_annotations_proto_extTypes[8]
+	// optional protokit.dal.v1.DatastoreOptions datastore_options = 60010;
+	E_DatastoreOptions = &file_protokit_dal_v1_annotations_proto_extTypes[9]
+	// optional protokit.dal.v1.FirestoreOptions firestore = 60011;
+	E_Firestore = &file_protokit_dal_v1_annotations_proto_extTypes[10]
+	// optional protokit.dal.v1.MongoDBOptions mongodb = 60012;
+	E_Mongodb = &file_protokit_dal_v1_annotations_proto_extTypes[11]
 )
 
 // Extension fields to descriptorpb.FieldOptions.
 var (
-	// optional dal.v1.ColumnOptions column = 60002;
-	E_Column = &file_dal_v1_annotations_proto_extTypes[1]
-	// optional dal.v1.IndexOptions field_index = 60004;
-	E_FieldIndex = &file_dal_v1_annotations_proto_extTypes[3]
-	// optional dal.v1.ForeignKeyOptions foreign_key = 60005;
-	E_ForeignKey = &file_dal_v1_annotations_proto_extTypes[4]
+	// optional protokit.dal.v1.ColumnOptions column = 60002;
+	E_Column = &file_protokit_dal_v1_annotations_proto_extTypes[1]
+	// optional protokit.dal.v1.IndexOptions field_index = 60004;
+	E_FieldIndex = &file_protokit_dal_v1_annotations_proto_extTypes[3]
+	// optional protokit.dal.v1.ForeignKeyOptions foreign_key = 60005;
+	E_ForeignKey = &file_protokit_dal_v1_annotations_proto_extTypes[4]
 	// optional bool skip_field = 60007;
-	E_SkipField = &file_dal_v1_annotations_proto_extTypes[6]
+	E_SkipField = &file_protokit_dal_v1_annotations_proto_extTypes[6]
 )
 
-var File_dal_v1_annotations_proto protoreflect.FileDescriptor
+var File_protokit_dal_v1_annotations_proto protoreflect.FileDescriptor
 
-const file_dal_v1_annotations_proto_rawDesc = "" +
+const file_protokit_dal_v1_annotations_proto_rawDesc = "" +
 	"\n" +
-	"\x18dal/v1/annotations.proto\x12\x06dal.v1\x1a google/protobuf/descriptor.proto\"l\n" +
+	"!protokit/dal/v1/annotations.proto\x12\x0fprotokit.dal.v1\x1a google/protobuf/descriptor.proto\"l\n" +
 	"\fTableOptions\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06schema\x18\x02 \x01(\tR\x06schema\x12\x18\n" +
 	"\acomment\x18\x03 \x01(\tR\acomment\x12\x16\n" +
-	"\x06source\x18\x04 \x01(\tR\x06source\"\xb0\x02\n" +
+	"\x06source\x18\x04 \x01(\tR\x06source\"\xc2\x02\n" +
 	"\rColumnOptions\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12.\n" +
-	"\ato_func\x18\x02 \x01(\v2\x15.dal.v1.ConverterFuncR\x06toFunc\x122\n" +
-	"\tfrom_func\x18\x03 \x01(\v2\x15.dal.v1.ConverterFuncR\bfromFunc\x12\x1b\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x127\n" +
+	"\ato_func\x18\x02 \x01(\v2\x1e.protokit.dal.v1.ConverterFuncR\x06toFunc\x12;\n" +
+	"\tfrom_func\x18\x03 \x01(\v2\x1e.protokit.dal.v1.ConverterFuncR\bfromFunc\x12\x1b\n" +
 	"\tgorm_tags\x18\n" +
 	" \x03(\tR\bgormTags\x12\x19\n" +
 	"\bsql_tags\x18\v \x03(\tR\asqlTags\x12%\n" +
@@ -1065,13 +1064,13 @@ const file_dal_v1_annotations_proto_rawDesc = "" +
 	"\x06fields\x18\x02 \x01(\tR\x06fields\x12\x16\n" +
 	"\x06unique\x18\x03 \x01(\bR\x06unique\x12\x12\n" +
 	"\x04type\x18\x04 \x01(\tR\x04type\x12\x14\n" +
-	"\x05where\x18\x05 \x01(\tR\x05where\"\xcc\x01\n" +
+	"\x05where\x18\x05 \x01(\tR\x05where\"\xde\x01\n" +
 	"\x11ForeignKeyOptions\x12\x1e\n" +
 	"\n" +
 	"references\x18\x01 \x01(\tR\n" +
-	"references\x126\n" +
-	"\ton_delete\x18\x02 \x01(\x0e2\x19.dal.v1.ReferentialActionR\bonDelete\x126\n" +
-	"\ton_update\x18\x03 \x01(\x0e2\x19.dal.v1.ReferentialActionR\bonUpdate\x12'\n" +
+	"references\x12?\n" +
+	"\ton_delete\x18\x02 \x01(\x0e2\".protokit.dal.v1.ReferentialActionR\bonDelete\x12?\n" +
+	"\ton_update\x18\x03 \x01(\x0e2\".protokit.dal.v1.ReferentialActionR\bonUpdate\x12'\n" +
 	"\x0fconstraint_name\x18\x04 \x01(\tR\x0econstraintName\"\xa3\x01\n" +
 	"\vGormOptions\x12\x16\n" +
 	"\x06source\x18\x01 \x01(\tR\x06source\x12\x14\n" +
@@ -1109,79 +1108,79 @@ const file_dal_v1_annotations_proto_rawDesc = "" +
 	"\bRESTRICT\x10\x01\x12\v\n" +
 	"\aCASCADE\x10\x02\x12\f\n" +
 	"\bSET_NULL\x10\x03\x12\x0f\n" +
-	"\vSET_DEFAULT\x10\x04:M\n" +
-	"\x05table\x12\x1f.google.protobuf.MessageOptions\x18\xe1\xd4\x03 \x01(\v2\x14.dal.v1.TableOptionsR\x05table:N\n" +
-	"\x06column\x12\x1d.google.protobuf.FieldOptions\x18\xe2\xd4\x03 \x01(\v2\x15.dal.v1.ColumnOptionsR\x06column:M\n" +
-	"\x05index\x12\x1f.google.protobuf.MessageOptions\x18\xe3\xd4\x03 \x03(\v2\x14.dal.v1.IndexOptionsR\x05index:V\n" +
-	"\vfield_index\x12\x1d.google.protobuf.FieldOptions\x18\xe4\xd4\x03 \x01(\v2\x14.dal.v1.IndexOptionsR\n" +
-	"fieldIndex:[\n" +
-	"\vforeign_key\x12\x1d.google.protobuf.FieldOptions\x18\xe5\xd4\x03 \x01(\v2\x19.dal.v1.ForeignKeyOptionsR\n" +
+	"\vSET_DEFAULT\x10\x04:V\n" +
+	"\x05table\x12\x1f.google.protobuf.MessageOptions\x18\xe1\xd4\x03 \x01(\v2\x1d.protokit.dal.v1.TableOptionsR\x05table:W\n" +
+	"\x06column\x12\x1d.google.protobuf.FieldOptions\x18\xe2\xd4\x03 \x01(\v2\x1e.protokit.dal.v1.ColumnOptionsR\x06column:V\n" +
+	"\x05index\x12\x1f.google.protobuf.MessageOptions\x18\xe3\xd4\x03 \x03(\v2\x1d.protokit.dal.v1.IndexOptionsR\x05index:_\n" +
+	"\vfield_index\x12\x1d.google.protobuf.FieldOptions\x18\xe4\xd4\x03 \x01(\v2\x1d.protokit.dal.v1.IndexOptionsR\n" +
+	"fieldIndex:d\n" +
+	"\vforeign_key\x12\x1d.google.protobuf.FieldOptions\x18\xe5\xd4\x03 \x01(\v2\".protokit.dal.v1.ForeignKeyOptionsR\n" +
 	"foreignKey:<\n" +
 	"\bskip_dal\x12\x1f.google.protobuf.MessageOptions\x18\xe6\xd4\x03 \x01(\bR\askipDal:>\n" +
 	"\n" +
-	"skip_field\x12\x1d.google.protobuf.FieldOptions\x18\xe7\xd4\x03 \x01(\bR\tskipField:V\n" +
-	"\bpostgres\x12\x1f.google.protobuf.MessageOptions\x18\xe8\xd4\x03 \x01(\v2\x17.dal.v1.PostgresOptionsR\bpostgres:J\n" +
-	"\x04gorm\x12\x1f.google.protobuf.MessageOptions\x18\xe9\xd4\x03 \x01(\v2\x13.dal.v1.GormOptionsR\x04gorm:h\n" +
-	"\x11datastore_options\x12\x1f.google.protobuf.MessageOptions\x18\xea\xd4\x03 \x01(\v2\x18.dal.v1.DatastoreOptionsR\x10datastoreOptions:Y\n" +
-	"\tfirestore\x12\x1f.google.protobuf.MessageOptions\x18\xeb\xd4\x03 \x01(\v2\x18.dal.v1.FirestoreOptionsR\tfirestore:S\n" +
-	"\amongodb\x12\x1f.google.protobuf.MessageOptions\x18\xec\xd4\x03 \x01(\v2\x16.dal.v1.MongoDBOptionsR\amongodbB2Z0github.com/panyam/protokit/dal/protos/gen/dal/v1b\x06proto3"
+	"skip_field\x12\x1d.google.protobuf.FieldOptions\x18\xe7\xd4\x03 \x01(\bR\tskipField:_\n" +
+	"\bpostgres\x12\x1f.google.protobuf.MessageOptions\x18\xe8\xd4\x03 \x01(\v2 .protokit.dal.v1.PostgresOptionsR\bpostgres:S\n" +
+	"\x04gorm\x12\x1f.google.protobuf.MessageOptions\x18\xe9\xd4\x03 \x01(\v2\x1c.protokit.dal.v1.GormOptionsR\x04gorm:q\n" +
+	"\x11datastore_options\x12\x1f.google.protobuf.MessageOptions\x18\xea\xd4\x03 \x01(\v2!.protokit.dal.v1.DatastoreOptionsR\x10datastoreOptions:b\n" +
+	"\tfirestore\x12\x1f.google.protobuf.MessageOptions\x18\xeb\xd4\x03 \x01(\v2!.protokit.dal.v1.FirestoreOptionsR\tfirestore:\\\n" +
+	"\amongodb\x12\x1f.google.protobuf.MessageOptions\x18\xec\xd4\x03 \x01(\v2\x1f.protokit.dal.v1.MongoDBOptionsR\amongodbBAZ?github.com/panyam/protokit/dal/protos/gen/protokit/dal/v1;dalv1b\x06proto3"
 
 var (
-	file_dal_v1_annotations_proto_rawDescOnce sync.Once
-	file_dal_v1_annotations_proto_rawDescData []byte
+	file_protokit_dal_v1_annotations_proto_rawDescOnce sync.Once
+	file_protokit_dal_v1_annotations_proto_rawDescData []byte
 )
 
-func file_dal_v1_annotations_proto_rawDescGZIP() []byte {
-	file_dal_v1_annotations_proto_rawDescOnce.Do(func() {
-		file_dal_v1_annotations_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_dal_v1_annotations_proto_rawDesc), len(file_dal_v1_annotations_proto_rawDesc)))
+func file_protokit_dal_v1_annotations_proto_rawDescGZIP() []byte {
+	file_protokit_dal_v1_annotations_proto_rawDescOnce.Do(func() {
+		file_protokit_dal_v1_annotations_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_protokit_dal_v1_annotations_proto_rawDesc), len(file_protokit_dal_v1_annotations_proto_rawDesc)))
 	})
-	return file_dal_v1_annotations_proto_rawDescData
+	return file_protokit_dal_v1_annotations_proto_rawDescData
 }
 
-var file_dal_v1_annotations_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_dal_v1_annotations_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
-var file_dal_v1_annotations_proto_goTypes = []any{
-	(ReferentialAction)(0),              // 0: dal.v1.ReferentialAction
-	(*TableOptions)(nil),                // 1: dal.v1.TableOptions
-	(*ColumnOptions)(nil),               // 2: dal.v1.ColumnOptions
-	(*ConverterFunc)(nil),               // 3: dal.v1.ConverterFunc
-	(*IndexOptions)(nil),                // 4: dal.v1.IndexOptions
-	(*ForeignKeyOptions)(nil),           // 5: dal.v1.ForeignKeyOptions
-	(*GormOptions)(nil),                 // 6: dal.v1.GormOptions
-	(*PostgresOptions)(nil),             // 7: dal.v1.PostgresOptions
-	(*DatastoreOptions)(nil),            // 8: dal.v1.DatastoreOptions
-	(*FirestoreOptions)(nil),            // 9: dal.v1.FirestoreOptions
-	(*MongoDBOptions)(nil),              // 10: dal.v1.MongoDBOptions
+var file_protokit_dal_v1_annotations_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_protokit_dal_v1_annotations_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_protokit_dal_v1_annotations_proto_goTypes = []any{
+	(ReferentialAction)(0),              // 0: protokit.dal.v1.ReferentialAction
+	(*TableOptions)(nil),                // 1: protokit.dal.v1.TableOptions
+	(*ColumnOptions)(nil),               // 2: protokit.dal.v1.ColumnOptions
+	(*ConverterFunc)(nil),               // 3: protokit.dal.v1.ConverterFunc
+	(*IndexOptions)(nil),                // 4: protokit.dal.v1.IndexOptions
+	(*ForeignKeyOptions)(nil),           // 5: protokit.dal.v1.ForeignKeyOptions
+	(*GormOptions)(nil),                 // 6: protokit.dal.v1.GormOptions
+	(*PostgresOptions)(nil),             // 7: protokit.dal.v1.PostgresOptions
+	(*DatastoreOptions)(nil),            // 8: protokit.dal.v1.DatastoreOptions
+	(*FirestoreOptions)(nil),            // 9: protokit.dal.v1.FirestoreOptions
+	(*MongoDBOptions)(nil),              // 10: protokit.dal.v1.MongoDBOptions
 	(*descriptorpb.MessageOptions)(nil), // 11: google.protobuf.MessageOptions
 	(*descriptorpb.FieldOptions)(nil),   // 12: google.protobuf.FieldOptions
 }
-var file_dal_v1_annotations_proto_depIdxs = []int32{
-	3,  // 0: dal.v1.ColumnOptions.to_func:type_name -> dal.v1.ConverterFunc
-	3,  // 1: dal.v1.ColumnOptions.from_func:type_name -> dal.v1.ConverterFunc
-	0,  // 2: dal.v1.ForeignKeyOptions.on_delete:type_name -> dal.v1.ReferentialAction
-	0,  // 3: dal.v1.ForeignKeyOptions.on_update:type_name -> dal.v1.ReferentialAction
-	11, // 4: dal.v1.table:extendee -> google.protobuf.MessageOptions
-	12, // 5: dal.v1.column:extendee -> google.protobuf.FieldOptions
-	11, // 6: dal.v1.index:extendee -> google.protobuf.MessageOptions
-	12, // 7: dal.v1.field_index:extendee -> google.protobuf.FieldOptions
-	12, // 8: dal.v1.foreign_key:extendee -> google.protobuf.FieldOptions
-	11, // 9: dal.v1.skip_dal:extendee -> google.protobuf.MessageOptions
-	12, // 10: dal.v1.skip_field:extendee -> google.protobuf.FieldOptions
-	11, // 11: dal.v1.postgres:extendee -> google.protobuf.MessageOptions
-	11, // 12: dal.v1.gorm:extendee -> google.protobuf.MessageOptions
-	11, // 13: dal.v1.datastore_options:extendee -> google.protobuf.MessageOptions
-	11, // 14: dal.v1.firestore:extendee -> google.protobuf.MessageOptions
-	11, // 15: dal.v1.mongodb:extendee -> google.protobuf.MessageOptions
-	1,  // 16: dal.v1.table:type_name -> dal.v1.TableOptions
-	2,  // 17: dal.v1.column:type_name -> dal.v1.ColumnOptions
-	4,  // 18: dal.v1.index:type_name -> dal.v1.IndexOptions
-	4,  // 19: dal.v1.field_index:type_name -> dal.v1.IndexOptions
-	5,  // 20: dal.v1.foreign_key:type_name -> dal.v1.ForeignKeyOptions
-	7,  // 21: dal.v1.postgres:type_name -> dal.v1.PostgresOptions
-	6,  // 22: dal.v1.gorm:type_name -> dal.v1.GormOptions
-	8,  // 23: dal.v1.datastore_options:type_name -> dal.v1.DatastoreOptions
-	9,  // 24: dal.v1.firestore:type_name -> dal.v1.FirestoreOptions
-	10, // 25: dal.v1.mongodb:type_name -> dal.v1.MongoDBOptions
+var file_protokit_dal_v1_annotations_proto_depIdxs = []int32{
+	3,  // 0: protokit.dal.v1.ColumnOptions.to_func:type_name -> protokit.dal.v1.ConverterFunc
+	3,  // 1: protokit.dal.v1.ColumnOptions.from_func:type_name -> protokit.dal.v1.ConverterFunc
+	0,  // 2: protokit.dal.v1.ForeignKeyOptions.on_delete:type_name -> protokit.dal.v1.ReferentialAction
+	0,  // 3: protokit.dal.v1.ForeignKeyOptions.on_update:type_name -> protokit.dal.v1.ReferentialAction
+	11, // 4: protokit.dal.v1.table:extendee -> google.protobuf.MessageOptions
+	12, // 5: protokit.dal.v1.column:extendee -> google.protobuf.FieldOptions
+	11, // 6: protokit.dal.v1.index:extendee -> google.protobuf.MessageOptions
+	12, // 7: protokit.dal.v1.field_index:extendee -> google.protobuf.FieldOptions
+	12, // 8: protokit.dal.v1.foreign_key:extendee -> google.protobuf.FieldOptions
+	11, // 9: protokit.dal.v1.skip_dal:extendee -> google.protobuf.MessageOptions
+	12, // 10: protokit.dal.v1.skip_field:extendee -> google.protobuf.FieldOptions
+	11, // 11: protokit.dal.v1.postgres:extendee -> google.protobuf.MessageOptions
+	11, // 12: protokit.dal.v1.gorm:extendee -> google.protobuf.MessageOptions
+	11, // 13: protokit.dal.v1.datastore_options:extendee -> google.protobuf.MessageOptions
+	11, // 14: protokit.dal.v1.firestore:extendee -> google.protobuf.MessageOptions
+	11, // 15: protokit.dal.v1.mongodb:extendee -> google.protobuf.MessageOptions
+	1,  // 16: protokit.dal.v1.table:type_name -> protokit.dal.v1.TableOptions
+	2,  // 17: protokit.dal.v1.column:type_name -> protokit.dal.v1.ColumnOptions
+	4,  // 18: protokit.dal.v1.index:type_name -> protokit.dal.v1.IndexOptions
+	4,  // 19: protokit.dal.v1.field_index:type_name -> protokit.dal.v1.IndexOptions
+	5,  // 20: protokit.dal.v1.foreign_key:type_name -> protokit.dal.v1.ForeignKeyOptions
+	7,  // 21: protokit.dal.v1.postgres:type_name -> protokit.dal.v1.PostgresOptions
+	6,  // 22: protokit.dal.v1.gorm:type_name -> protokit.dal.v1.GormOptions
+	8,  // 23: protokit.dal.v1.datastore_options:type_name -> protokit.dal.v1.DatastoreOptions
+	9,  // 24: protokit.dal.v1.firestore:type_name -> protokit.dal.v1.FirestoreOptions
+	10, // 25: protokit.dal.v1.mongodb:type_name -> protokit.dal.v1.MongoDBOptions
 	26, // [26:26] is the sub-list for method output_type
 	26, // [26:26] is the sub-list for method input_type
 	16, // [16:26] is the sub-list for extension type_name
@@ -1189,30 +1188,30 @@ var file_dal_v1_annotations_proto_depIdxs = []int32{
 	0,  // [0:4] is the sub-list for field type_name
 }
 
-func init() { file_dal_v1_annotations_proto_init() }
-func file_dal_v1_annotations_proto_init() {
-	if File_dal_v1_annotations_proto != nil {
+func init() { file_protokit_dal_v1_annotations_proto_init() }
+func file_protokit_dal_v1_annotations_proto_init() {
+	if File_protokit_dal_v1_annotations_proto != nil {
 		return
 	}
-	file_dal_v1_annotations_proto_msgTypes[5].OneofWrappers = []any{}
-	file_dal_v1_annotations_proto_msgTypes[7].OneofWrappers = []any{}
+	file_protokit_dal_v1_annotations_proto_msgTypes[5].OneofWrappers = []any{}
+	file_protokit_dal_v1_annotations_proto_msgTypes[7].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
-			RawDescriptor: unsafe.Slice(unsafe.StringData(file_dal_v1_annotations_proto_rawDesc), len(file_dal_v1_annotations_proto_rawDesc)),
+			RawDescriptor: unsafe.Slice(unsafe.StringData(file_protokit_dal_v1_annotations_proto_rawDesc), len(file_protokit_dal_v1_annotations_proto_rawDesc)),
 			NumEnums:      1,
 			NumMessages:   10,
 			NumExtensions: 12,
 			NumServices:   0,
 		},
-		GoTypes:           file_dal_v1_annotations_proto_goTypes,
-		DependencyIndexes: file_dal_v1_annotations_proto_depIdxs,
-		EnumInfos:         file_dal_v1_annotations_proto_enumTypes,
-		MessageInfos:      file_dal_v1_annotations_proto_msgTypes,
-		ExtensionInfos:    file_dal_v1_annotations_proto_extTypes,
+		GoTypes:           file_protokit_dal_v1_annotations_proto_goTypes,
+		DependencyIndexes: file_protokit_dal_v1_annotations_proto_depIdxs,
+		EnumInfos:         file_protokit_dal_v1_annotations_proto_enumTypes,
+		MessageInfos:      file_protokit_dal_v1_annotations_proto_msgTypes,
+		ExtensionInfos:    file_protokit_dal_v1_annotations_proto_extTypes,
 	}.Build()
-	File_dal_v1_annotations_proto = out.File
-	file_dal_v1_annotations_proto_goTypes = nil
-	file_dal_v1_annotations_proto_depIdxs = nil
+	File_protokit_dal_v1_annotations_proto = out.File
+	file_protokit_dal_v1_annotations_proto_goTypes = nil
+	file_protokit_dal_v1_annotations_proto_depIdxs = nil
 }

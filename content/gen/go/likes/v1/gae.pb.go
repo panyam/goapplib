@@ -11,7 +11,7 @@ import (
 	sync "sync"
 	unsafe "unsafe"
 
-	_ "github.com/panyam/protokit/dal/protos/gen/dal/v1"
+	_ "github.com/panyam/protokit/dal/protos/gen/protokit/dal/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 )
@@ -244,7 +244,7 @@ var File_likes_v1_gae_proto protoreflect.FileDescriptor
 
 const file_likes_v1_gae_proto_rawDesc = "" +
 	"\n" +
-	"\x12likes/v1/gae.proto\x12\x10content.likes.v1\x1a\x18dal/v1/annotations.proto\x1a\x15likes/v1/models.proto\"\xec\x01\n" +
+	"\x12likes/v1/gae.proto\x12\x10content.likes.v1\x1a!protokit/dal/v1/annotations.proto\x1a\x15likes/v1/models.proto\"\xec\x01\n" +
 	"\x15ReactionTypeDatastore\x12\x17\n" +
 	"\x02id\x18\x01 \x01(\tB\a\x92\xa6\x1d\x03r\x01-R\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +

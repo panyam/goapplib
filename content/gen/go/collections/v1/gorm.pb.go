@@ -11,7 +11,7 @@ import (
 	sync "sync"
 	unsafe "unsafe"
 
-	_ "github.com/panyam/protokit/dal/protos/gen/dal/v1"
+	_ "github.com/panyam/protokit/dal/protos/gen/protokit/dal/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 )
@@ -232,7 +232,7 @@ var File_collections_v1_gorm_proto protoreflect.FileDescriptor
 
 const file_collections_v1_gorm_proto_rawDesc = "" +
 	"\n" +
-	"\x19collections/v1/gorm.proto\x12\x16content.collections.v1\x1a\x18dal/v1/annotations.proto\x1a\x1bcollections/v1/models.proto\"\xbc\b\n" +
+	"\x19collections/v1/gorm.proto\x12\x16content.collections.v1\x1a!protokit/dal/v1/annotations.proto\x1a\x1bcollections/v1/models.proto\"\xbc\b\n" +
 	"\x0eCollectionGORM\x12 \n" +
 	"\x02id\x18\x01 \x01(\tB\x10\x92\xa6\x1d\fR\n" +
 	"primaryKeyR\x02id\x12L\n" +
