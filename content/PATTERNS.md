@@ -40,23 +40,23 @@ The `gorm.proto` and `gae.proto` files don't need to redefine every field from `
 ```protobuf
 // gorm.proto - minimal definition
 message CollectionGORM {
-  option (dal.v1.gorm) = {
+  option (protokit.dal.v1.gorm) = {
     source: "content.collections.v1.Collection"
     table: "collections"
   };
-  string id = 1 [(dal.v1.column) = { gorm_tags: ["primaryKey"] }];
+  string id = 1 [(protokit.dal.v1.column) = { gorm_tags: ["primaryKey"] }];
   // ... only indexed and special fields
-  repeated string path = 16 [(dal.v1.column) = { gorm_tags: ["serializer:json", "type:text"] }];
+  repeated string path = 16 [(protokit.dal.v1.column) = { gorm_tags: ["serializer:json", "type:text"] }];
 }
 
 // gae.proto - minimal definition
 message CollectionDatastore {
-  option (dal.v1.datastore) = {
+  option (protokit.dal.v1.datastore) = {
     source: "content.collections.v1.Collection"
     kind: "Collection"
   };
-  string id = 1 [(dal.v1.column) = { datastore_tags: ["-"] }];  // Stored in key
-  string description = 4 [(dal.v1.column) = { datastore_tags: ["noindex"] }];
+  string id = 1 [(protokit.dal.v1.column) = { datastore_tags: ["-"] }];  // Stored in key
+  string description = 4 [(protokit.dal.v1.column) = { datastore_tags: ["noindex"] }];
 }
 ```
 
