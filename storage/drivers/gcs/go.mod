@@ -2,7 +2,7 @@ module github.com/panyam/goapplib/storage/drivers/gcs
 
 go 1.26.9
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	cloud.google.com/go/storage v1.71.0
