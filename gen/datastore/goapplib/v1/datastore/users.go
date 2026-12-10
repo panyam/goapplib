@@ -3,6 +3,7 @@ package datastore
 
 import (
 	"time"
+
 	"cloud.google.com/go/datastore"
 	structpb "google.golang.org/protobuf/types/known/structpb"
 )

@@ -14,7 +14,7 @@ require (
 	github.com/klauspost/compress v1.20.2
 	github.com/panyam/goutils v0.1.17
 	github.com/panyam/oneauth v0.4.1
-	github.com/panyam/protoc-gen-dal v0.0.14
+	github.com/panyam/protokit/dal v0.1.0
 	github.com/panyam/templar v0.1.7
 	golang.org/x/oauth2 v0.36.0
 	google.golang.org/api v0.264.0

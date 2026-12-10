@@ -2,13 +2,13 @@
 package datastore
 
 import (
-	structpb "google.golang.org/protobuf/types/known/structpb"
-
 	v1 "github.com/panyam/goapplib/gen/go/goapplib/v1"
+
+	structpb "google.golang.org/protobuf/types/known/structpb"
 
 	"fmt"
 
-	"github.com/panyam/protoc-gen-dal/pkg/converters"
+	"github.com/panyam/protokit/dal/pkg/converters"
 )
 
 // StructToStructDatastore converts a Struct to StructDatastore.

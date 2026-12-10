@@ -2,11 +2,12 @@
 package gorm
 
 import (
-	structpb "google.golang.org/protobuf/types/known/structpb"
-	"time"
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
+	"time"
+
+	structpb "google.golang.org/protobuf/types/known/structpb"
 )
 
 // StructGORM is the GORM model for google.protobuf.Struct

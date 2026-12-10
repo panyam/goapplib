@@ -3,8 +3,9 @@ package dal
 
 import (
 	"context"
-	datastore "github.com/panyam/goapplib/gen/datastore"
+
 	dslib "cloud.google.com/go/datastore"
+	datastore "github.com/panyam/goapplib/gen/datastore/goapplib/v1/datastore"
 )
 
 // UserDatastoreDAL provides database access helper methods for datastore.UserDatastore.

@@ -5,7 +5,7 @@ managed:
   disable:
     - module: buf.build/googleapis/googleapis
     - module: buf.build/grpc-ecosystem/grpc-gateway
-    - module: buf.build/prototools/protoc-gen-dal
+    - module: buf.build/protokit/dal
   override:
     - file_option: go_package_prefix
       value: github.com/panyam/goapplib/content/gen/go
