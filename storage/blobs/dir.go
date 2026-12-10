@@ -69,8 +69,7 @@ func (d *Dir) Put(ctx context.Context, r io.Reader) (Hash, error) {
 	h := Hash("sha256:" + hex.EncodeToString(sum.Sum(nil)))
 	p, _ := d.Path(h)
 	if _, err := os.Stat(p); err == nil {
-		now := time.Now()
-		return h, os.Chtimes(p, now, now)
+		return h, markUsed(os.Chtimes, os.Stat, p)
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
 		return "", err
@@ -269,7 +268,7 @@ func (d *Dir) Sweep(ctx context.Context, grace time.Duration, refs ...Referrer) 
 			if err != nil {
 				return err
 			}
-			if copies.Copy(p, "sha256/"+p, fi.ModTime()) {
+			if copies.Copy(p, "sha256/"+p, lastUsed(fi)) {
 				return nil
 			}
 			h = Hash("sha256:" + strings.ReplaceAll(p, "/", ""))
@@ -282,7 +281,7 @@ func (d *Dir) Sweep(ctx context.Context, grace time.Duration, refs ...Referrer) 
 			}
 		}
 		fi, err := de.Info()
-		if err != nil || fi.ModTime().After(cutoff) {
+		if err != nil || lastUsed(fi).After(cutoff) {
 			return err
 		}
 		if err := root.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {

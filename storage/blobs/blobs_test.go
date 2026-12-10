@@ -104,11 +104,17 @@ func TestOpenReportsCorruption(t *testing.T) {
 	}
 }
 
+// A second Put of the same bytes marks the copy used, so a sweep keeps it until the caller names it.
+// It moves the atime and not the mtime, since a view linking the copy shares its mtime (agni#2327).
 func TestPutTwiceKeepsOneCopyAndRefreshesItsAge(t *testing.T) {
 	d, _ := newDir(t)
 	h := put(t, d, "same")
 	p, _ := d.Path(h)
 	age(t, p, time.Hour)
+	before, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if put(t, d, "same") != h {
 		t.Fatal("the same contents got a different hash")
 	}
@@ -116,8 +122,11 @@ func TestPutTwiceKeepsOneCopyAndRefreshesItsAge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if time.Since(fi.ModTime()) > time.Minute {
-		t.Errorf("a second Put left the blob's mtime %v old, so a sweep could remove it before the caller names it", time.Since(fi.ModTime()))
+	if !fi.ModTime().Equal(before.ModTime()) {
+		t.Errorf("a second Put moved the blob's mtime from %v to %v; a view linking it would read that as an edit", before.ModTime(), fi.ModTime())
+	}
+	if atimeKept && time.Since(lastUsed(fi)) > time.Minute {
+		t.Errorf("a second Put left the blob last used %v ago, so a sweep could remove it before the caller names it", time.Since(lastUsed(fi)))
 	}
 	n, err := d.Sweep(context.Background(), 10*time.Minute)
 	if err != nil || n != 0 {
