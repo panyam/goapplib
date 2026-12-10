@@ -30,13 +30,16 @@ import (
 // Driver serves mounts.KindFolder mounts, whose Source is the folder's absolute path. It
 // implements mounts.Writer, mounts.Localizer and mounts.VersionReader. It ignores credentials.
 //
-// A write's IfMatch check and the write itself happen under a lock per file held in this Driver,
-// so two writers in one process can't both pass the check. Writers in two processes, or two
-// Drivers, can. Share one Driver per process.
+// A write's IfMatch check and the write itself happen under a lock per file held in this Driver, so
+// two writers in one process can't both pass the check. WithLocks adds an OS lock on a file under
+// LockDir, so writers in two processes, or two Drivers, can't either, and an IfMatch write holds
+// as S3's ETag precondition does. Without it, share one Driver per process.
 type Driver struct {
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
 	blobs blobs.Store
+	// osLocks is set by WithLocks.
+	osLocks bool
 	// follow lets reads go through a link whose target stays inside the folder. WithLinksInside
 	// sets it.
 	follow bool
@@ -54,6 +57,12 @@ func WithBlobs(store blobs.Store) Option { return func(d *Driver) { d.blobs = st
 // is still refused with ErrInvalidPath and left out of listings. Writes never go through a link.
 // Without it, every link is refused, which is the default.
 func WithLinksInside() Option { return func(d *Driver) { d.follow = true } }
+
+// WithLocks makes each write's IfMatch hold across processes, through an OS lock on a file under
+// the mount's LockDir: flock on Unix, LockFileEx on Windows. It suits a folder the program owns,
+// such as a store two servers share. A person's own folder is better off without it, since the
+// first write leaves LockDir in it, which a git checkout lists as untracked.
+func WithLocks() Option { return func(d *Driver) { d.osLocks = true } }
 
 // New returns a folder driver.
 func New(opts ...Option) *Driver {
@@ -131,7 +140,10 @@ func (d *Driver) Put(ctx context.Context, m mounts.Mount, creds mounts.Credentia
 	if err != nil {
 		return nil, err
 	}
-	unlock := d.lock(m.Source, p)
+	unlock, err := d.lock(m.Source, p)
+	if err != nil {
+		return nil, err
+	}
 	defer unlock()
 	root, err := os.OpenRoot(m.Source)
 	if err != nil {
@@ -173,7 +185,10 @@ func (d *Driver) Delete(ctx context.Context, m mounts.Mount, creds mounts.Creden
 	if err != nil {
 		return nil, err
 	}
-	unlock := d.lock(m.Source, p)
+	unlock, err := d.lock(m.Source, p)
+	if err != nil {
+		return nil, err
+	}
 	defer unlock()
 	root, err := os.OpenRoot(m.Source)
 	if err != nil {
@@ -230,7 +245,15 @@ func (d *Driver) HostPath(m mounts.Mount, p string) (string, error) {
 	return filepath.Join(m.Source, filepath.FromSlash(p)), nil
 }
 
-func (d *Driver) lock(dir, p string) func() {
+// LockDir is the folder at a mount's root where WithLocks' writers keep their lock files, one per
+// file written, named by the SHA-256 of the file's path. A Driver never lists it, opens it or writes
+// under it, with or without WithLocks, so the folder's own files read as they would without it.
+const LockDir = ".goapplib-locks"
+
+// lock holds p in dir against every other writer: this Driver's goroutines through a mutex, and
+// other processes and Drivers through an OS lock on p's lock file. The lock file stays, since
+// removing it would let a writer lock a new file while another still holds the old one.
+func (d *Driver) lock(dir, p string) (func(), error) {
 	key := dir + "\x00" + p
 	d.mu.Lock()
 	l, ok := d.locks[key]
@@ -240,7 +263,29 @@ func (d *Driver) lock(dir, p string) func() {
 	}
 	d.mu.Unlock()
 	l.Lock()
-	return l.Unlock
+	if !d.osLocks {
+		return l.Unlock, nil
+	}
+	sum := sha256.Sum256([]byte(p))
+	locks := filepath.Join(dir, LockDir)
+	if err := os.MkdirAll(locks, 0o755); err != nil {
+		l.Unlock()
+		return nil, err
+	}
+	f, err := os.OpenFile(filepath.Join(locks, hex.EncodeToString(sum[:])), os.O_CREATE|os.O_RDWR, 0o644) // #nosec G304 -- a hash under the mount's own folder
+	if err != nil {
+		l.Unlock()
+		return nil, err
+	}
+	if err := lockFile(f); err != nil {
+		f.Close()
+		l.Unlock()
+		return nil, err
+	}
+	return func() {
+		f.Close()
+		l.Unlock()
+	}, nil
 }
 
 func version(b []byte) mounts.FileVersion {
@@ -254,7 +299,15 @@ func filePath(p string) (string, error) {
 	if err == nil && p == "" {
 		err = fmt.Errorf("%w: the mount's root isn't a file", mounts.ErrInvalidPath)
 	}
+	if err == nil && inLockDir(p) {
+		err = fmt.Errorf("%w: %s holds the writers' locks", mounts.ErrInvalidPath, LockDir)
+	}
 	return p, err
+}
+
+// inLockDir reports whether the clean path p is LockDir or under it.
+func inLockDir(p string) bool {
+	return p == LockDir || strings.HasPrefix(p, LockDir+"/")
 }
 
 // check walks p's components and refuses a link, or anything but a folder or a regular file, at
@@ -328,6 +381,9 @@ func (l linkFree) Open(name string) (fs.File, error) {
 		return nil, err
 	}
 	defer root.Close() // files opened from a Root stay open after it closes
+	if inLockDir(name) {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+	}
 	if name != "." {
 		info, err := check(root, name, l.follow)
 		if err != nil {
@@ -407,6 +463,9 @@ func (d *dirFile) ReadDir(n int) ([]fs.DirEntry, error) {
 			return nil, err
 		}
 		for _, e := range all {
+			if d.name == "." && e.Name() == LockDir {
+				continue
+			}
 			if e.Type().IsRegular() || e.IsDir() {
 				d.entries = append(d.entries, e)
 			} else if e.Type()&fs.ModeSymlink != 0 && d.follow {
