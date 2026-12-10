@@ -2,7 +2,7 @@ module github.com/panyam/goapplib/storage/drivers/msgraph
 
 go 1.26.9
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/panyam/goapplib/storage v0.8.25

@@ -2,7 +2,7 @@ module github.com/panyam/goapplib/storage/drivers/azblob
 
 go 1.26.9
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/Azure/azure-sdk-for-go/sdk/azcore v1.24.0
