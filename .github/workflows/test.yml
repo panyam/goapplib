@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   test:
-    if: vars.CI_MODE != 'local'
+    if: vars.CI_MODE != 'local' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -45,7 +45,7 @@ jobs:
 
   # Mission #33's exercise: a toy Connect service as wasm in a Web Worker, driven in headless Chromium.
   exercise-wasmhost:
-    if: vars.CI_MODE != 'local'
+    if: vars.CI_MODE != 'local' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -67,7 +67,7 @@ jobs:
   # Mission #60's exercise: a page whose islands load and mount by strategy, in headless Chromium.
   # Checks waiting on a ticket are listed as pending in run.mjs, so this stays green until they land.
   exercise-islands:
-    if: vars.CI_MODE != 'local'
+    if: vars.CI_MODE != 'local' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -97,7 +97,7 @@ jobs:
   # Mission #74's exercise: a stateful service in a Web Worker (memory after a heavy job, a reload,
   # long jobs, an abort), in headless Chromium. Checks waiting on a ticket are pending in run.mjs.
   exercise-worker-state:
-    if: vars.CI_MODE != 'local'
+    if: vars.CI_MODE != 'local' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -127,7 +127,7 @@ jobs:
   # Issue #128's browser spec: a tsappkit Tour over a fixture app (holes, panel, off-path exit), in
   # headless Chromium. jsdom has no layout, so these checks can't live in the vitest suite.
   exercise-tour:
-    if: vars.CI_MODE != 'local'
+    if: vars.CI_MODE != 'local' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -157,7 +157,7 @@ jobs:
 
   # The azblob driver against Azurite, the Blob Storage emulator, in Docker.
   azurite:
-    if: vars.CI_MODE != 'local'
+    if: vars.CI_MODE != 'local' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -172,7 +172,7 @@ jobs:
   # The storage modules' Go tests on Windows, where fs.FileInfo has no link count, renames over an
   # open file fail, and paths use backslashes (#324). Tests that need a service skip themselves.
   windows:
-    if: vars.CI_MODE != 'local'
+    if: vars.CI_MODE != 'local' || github.event.pull_request.head.repo.fork
     runs-on: windows-latest
     steps:
       # .gitattributes keeps LF in the checkout, since Git for Windows checks files out as CRLF by default.
@@ -191,7 +191,7 @@ jobs:
   # Mission #150's exercise: the notes example app over a folder mount and a GitHub mount, against a
   # fake GitHub. Go only, so no Chromium.
   exercise-storage:
-    if: vars.CI_MODE != 'local'
+    if: vars.CI_MODE != 'local' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
