@@ -13,6 +13,7 @@ Each of these directories has a CLAUDE.md with its own gotchas, loaded when a se
 - `templates/`: the fields `BasePage.html` expects, and live template actions in comments.
 - `scripts/`: releasing and npm publishing.
 - `storage/`: the storage module (mounts, connections, blobs), its nested backend modules, and its fakes.
+- `telemetry/`: OpenTelemetry for any app (tap, relay, hub, its image and chart, `make lgtm`).
 
 ## Commands
 
@@ -20,12 +21,12 @@ Each of these directories has a CLAUDE.md with its own gotchas, loaded when a se
 - CI lives in `scripts/ci.sh`. `make ci` runs every group, and each `test.yml` job sets up tools and runs one `make ci-<group>`. A new CI command goes in `ci.sh`, never in YAML: `scripts/local-ci check-workflows` fails otherwise (panyam/ci-actions local-ci).
 - `make go-test` runs the Go tests of the root and of every nested module (`scripts/go-modules.sh`). The pre-push hook runs it through `make prepush`.
 - `make exercise-<name>` runs one browser exercise in headless Chromium; CI runs all of them on every PR.
-- `make vulncheck` scans the root and each published module with a pinned govulncheck. A weekly workflow runs it and files a P1 issue on a finding. Each go.mod keeps `go 1.26.9` as the floor for importers and builds on `toolchain go1.27.4`.
+- `make vulncheck` scans the root and each published module with a pinned govulncheck. A weekly workflow runs it and files a P1 issue on a finding. Each go.mod keeps `go 1.26.9` as the floor for importers and builds on `toolchain go1.27.5`.
 - `~/.claude/skills/retriage/queue.sh` shows what's next.
 
 ## Versions and releases
 
-- goapplib, its nested Go modules (`storage` and its backends) and the three TS packages share the version in `VERSION`. `dsmigrate` has its own version line in `.dagbump.yaml`: oneauth requires it, and goapplib requires oneauth, so one shared unit would make a cycle. A PR that bumps one bumps all of them, and the first PR after a release that changes any package bumps them. CI checks it (`scripts/check-versions.sh`). A release tags each nested module as `<dir>/vX.Y.Z` beside `vX.Y.Z`.
+- goapplib, its nested Go modules (`storage` and its backends, `telemetry`) and the three TS packages share the version in `VERSION`. `dsmigrate` has its own version line in `.dagbump.yaml`: oneauth requires it, and goapplib requires oneauth, so one shared unit would make a cycle. PRs don't bump `VERSION`: `make tag-next` bumps all of them at release (`scripts/CLAUDE.md`), and CI checks they agree (`scripts/check-versions.sh`). A release tags each module its `.dagbump.yaml` unit lists as `<dir>/vX.Y.Z` beside `vX.Y.Z`, so a new module needs a line there (#347).
 - A dependency two modules share moves in all of them at once, since an app importing both gets the higher version (oneauth, for one).
 - Run `go get dep@vX` only in modules whose go.mod already lists dep, then `go mod tidy` in each. In a module without it, `go get` raises unrelated indirects (s3 got x/tools and testify in #229).
 - Bumps are patches by default, even for new API. Ask before a minor.
