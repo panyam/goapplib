@@ -164,3 +164,46 @@ func TestACheckoutChartWantsAnImageTag(t *testing.T) {
 		t.Errorf("helm said %q, want an error naming telemetryHub.image.tag", stderr)
 	}
 }
+
+// TestTheHubRunsFromAnAppsImage renders the hub from an app's own image, as an app whose registry
+// takes one image does: its command runs `<app> telemetry hub`, and the pod runs as the app's uid.
+func TestTheHubRunsFromAnAppsImage(t *testing.T) {
+	objs, stderr := render(t,
+		"telemetryHub.image.repository=ghcr.io/panyam/agni",
+		"telemetryHub.image.tag=v0.18.2",
+		"telemetryHub.command={agni,telemetry,hub}",
+		"telemetryHub.podSecurityContext.runAsNonRoot=true",
+		"telemetryHub.podSecurityContext.runAsUser=10001")
+	if stderr != "" {
+		t.Fatal(stderr)
+	}
+	d := kind(objs, "Deployment")
+	c := get(d, "spec", "template", "spec", "containers", 0)
+	if img := get(c, "image"); img != "ghcr.io/panyam/agni:v0.18.2" {
+		t.Errorf("image %v", img)
+	}
+	cmd, _ := get(c, "command").([]any)
+	if len(cmd) != 3 || cmd[0] != "agni" || cmd[1] != "telemetry" || cmd[2] != "hub" {
+		t.Errorf("command %v, want agni telemetry hub", cmd)
+	}
+	if args, _ := get(c, "args").([]any); len(args) != 2 || args[0] != "--listen=:4318" {
+		t.Errorf("args %v, want the address flags after the command", args)
+	}
+	if uid := get(d, "spec", "template", "spec", "securityContext", "runAsUser"); uid != 10001 {
+		t.Errorf("the pod runs as %v, want 10001", uid)
+	}
+}
+
+func TestTheHubKeepsTheOtelhubEntrypointByDefault(t *testing.T) {
+	objs, stderr := render(t, "telemetryHub.image.tag=v1")
+	if stderr != "" {
+		t.Fatal(stderr)
+	}
+	pod := get(kind(objs, "Deployment"), "spec", "template", "spec")
+	if cmd := get(pod, "containers", 0, "command"); cmd != nil {
+		t.Errorf("command %v, want none, so the otelhub image's entrypoint runs", cmd)
+	}
+	if sc, _ := get(pod, "securityContext").(map[string]any); len(sc) != 1 || sc["runAsNonRoot"] != true {
+		t.Errorf("securityContext %v, want runAsNonRoot alone", sc)
+	}
+}

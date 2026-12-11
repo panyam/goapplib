@@ -39,10 +39,14 @@ spec:
         {{- include "telemetry-hub.labels" . | nindent 8 }}
     spec:
       securityContext:
-        runAsNonRoot: true
+        {{- toYaml ($v.podSecurityContext | default (dict "runAsNonRoot" true)) | nindent 8 }}
       containers:
         - name: otelhub
           image: {{ printf "%s:%s" ($image.repository | default "ghcr.io/panyam/goapplib-otelhub") $tag | quote }}
+          {{- with $v.command }}
+          command:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           args:
             - --listen=:4318
             - --tap=:9464
