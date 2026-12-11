@@ -6,7 +6,7 @@
 #   make ci       - Run all of CI, as GitHub runs it (scripts/ci.sh)
 #   make help     - Show available targets
 
-.PHONY: setup hooks prepush ci ci-test ci-exercise-wasmhost ci-exercise-islands ci-exercise-worker-state ci-exercise-tour ci-azurite ci-exercise-storage ci-windows test go-test vulncheck test-datastore wasm-test exercise-wasmhost exercise-wasmhost-gen exercise-islands exercise-worker-state exercise-docsite exercise-tour exercise-storage help
+.PHONY: setup hooks prepush ci ci-test ci-exercise-wasmhost ci-exercise-islands ci-exercise-worker-state ci-exercise-tour ci-azurite ci-exercise-storage ci-windows test go-test vulncheck test-datastore wasm-test exercise-wasmhost exercise-wasmhost-gen exercise-islands exercise-worker-state exercise-docsite exercise-tour exercise-storage exercise-lgtm help
 
 GOROOT_WASM := $(shell go env GOROOT)/lib/wasm
 EXERCISE := exercise/wasmhost
@@ -103,6 +103,11 @@ exercise-docsite: ## Mission #91 exercise: build the docsite, check its links, a
 # folders. With GITHUB_TOKEN and STORAGE_EXERCISE_REPO=owner/repo set, it also reads that private repo.
 exercise-storage: ## Mission #150 exercise: the notes example app over a folder mount and a GitHub mount, with a token connection
 	cd docsite && GOFLAGS=-buildvcs=false go test -count=1 -v ./examples/notes/exercise/
+
+# Shell only, with docker: telemetry/lgtm's script and lgtm.mk against a real grafana/otel-lgtm, on a
+# container, volume and ports of its own (#340).
+exercise-lgtm: ## The shared local Grafana stack: lgtm up, down and status, and an app's make lgtm
+	exercise/lgtm/run.sh
 
 exercise-worker-state: ## Mission #74 exercise: a stateful service in a Web Worker, its memory, a reload, long jobs and an abort, in headless Chromium
 	cd $(WORKERSTATE) && pnpm install --frozen-lockfile

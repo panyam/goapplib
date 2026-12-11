@@ -1,0 +1,129 @@
+#!/bin/sh
+# One local Grafana stack (grafana/otel-lgtm) for every goapplib app on this machine (#340).
+#
+#   lgtm up                      start the stack, or do nothing when it's running
+#   lgtm down                    stop and remove the container; its volume and data stay
+#   lgtm status                  say whether it's running, and its URLs
+#   lgtm dashboards APP DIR      up, then load DIR/*.json into Grafana's folder APP, overwriting
+#
+# Apps stay apart by service.name, which each app's telemetry sets and each dashboard filters on.
+# The module cache drops the executable bit, so lgtm.mk runs this with sh.
+#
+# The environment can move it, as the exercise does:
+#   LGTM_NAME (goapplib-lgtm), LGTM_VOLUME (goapplib-lgtm-data), LGTM_IMAGE,
+#   LGTM_GRAFANA_PORT (3000), LGTM_OTLP_GRPC_PORT (4317), LGTM_OTLP_HTTP_PORT (4318),
+#   LGTM_AUTH (admin:admin), LGTM_WAIT (seconds to wait for Grafana, 120)
+set -eu
+
+name=${LGTM_NAME:-goapplib-lgtm}
+volume=${LGTM_VOLUME:-goapplib-lgtm-data}
+image=${LGTM_IMAGE:-grafana/otel-lgtm:0.42.0}
+grafana_port=${LGTM_GRAFANA_PORT:-3000}
+grpc_port=${LGTM_OTLP_GRPC_PORT:-4317}
+http_port=${LGTM_OTLP_HTTP_PORT:-4318}
+auth=${LGTM_AUTH:-admin:admin}
+grafana=http://localhost:$grafana_port
+
+die() { echo "lgtm: $*" >&2; exit 1; }
+usage() { sed -n '4,7p' "$0" | sed 's/^# *//' >&2; exit 2; }
+
+# state prints the container's status, such as running or exited, or absent.
+state() {
+  if s=$(docker inspect -f '{{.State.Status}}' "$name" 2>/dev/null); then echo "$s"; else echo absent; fi
+}
+
+up() {
+  case $(state) in
+    running) return 0 ;;
+    absent)
+      docker run -d --name "$name" -v "$volume:/data" \
+        -p "$grafana_port:3000" -p "$grpc_port:4317" -p "$http_port:4318" \
+        "$image" >/dev/null || die "docker run $image failed"
+      ;;
+    *) docker start "$name" >/dev/null || die "docker start $name failed" ;;
+  esac
+  echo "lgtm: started $name"
+}
+
+wait_grafana() {
+  i=0
+  until curl -fsS -o /dev/null "$grafana/api/health" 2>/dev/null; do
+    i=$((i + 1))
+    [ "$i" -le "${LGTM_WAIT:-120}" ] || die "Grafana at $grafana didn't answer in ${LGTM_WAIT:-120}s"
+    sleep 1
+  done
+}
+
+status() {
+  if [ "$(state)" = running ]; then
+    echo "lgtm: $name is running"
+    echo "  Grafana    $grafana"
+    echo "  OTLP gRPC  localhost:$grpc_port"
+    echo "  OTLP HTTP  http://localhost:$http_port"
+  else
+    echo "lgtm: $name isn't running (lgtm up starts it)"
+  fi
+}
+
+# api METHOD PATH [BODY_FILE]: prints the HTTP status, and the body to $out.
+api() {
+  if [ -n "${3:-}" ]; then
+    curl -sS -u "$auth" -o "$out" -w '%{http_code}' -X "$1" -H 'Content-Type: application/json' --data-binary "@$3" "$grafana$2"
+  else
+    curl -sS -u "$auth" -o "$out" -w '%{http_code}' -X "$1" "$grafana$2"
+  fi
+}
+
+dashboards() {
+  app=$1 dir=$2
+  [ -n "$app" ] || die "name the app's folder (LGTM_APP)"
+  [ -d "$dir" ] || die "no dashboards directory $dir (LGTM_DASHBOARDS)"
+  case $app in *[!A-Za-z0-9_-]*) die "folder name $app: use letters, digits, - and _" ;; esac
+  up
+  wait_grafana
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  out=$work/out
+  printf '{"uid":"%s","title":"%s"}' "$app" "$app" > "$work/folder.json"
+  code=$(api POST /api/folders "$work/folder.json")
+  case $code in
+    200 | 409 | 412) ;;
+    *) die "creating folder $app: HTTP $code: $(cat "$out")" ;;
+  esac
+  n=0
+  for f in "$dir"/*.json; do
+    [ -e "$f" ] || die "no .json dashboards in $dir"
+    # Grafana overwrites a dashboard with the same uid, so one with none gets <app>-<file> and a
+    # rerun replaces it rather than adding a copy. A stale id from an export makes Grafana
+    # refuse, so the id goes.
+    python3 -I -c '
+import json, os, re, sys
+d = json.load(open(sys.argv[1]))
+d = d.get("dashboard", d)
+d["id"] = None
+if not d.get("uid"):
+    stem = os.path.splitext(os.path.basename(sys.argv[1]))[0]
+    d["uid"] = re.sub(r"[^A-Za-z0-9_-]", "-", sys.argv[2] + "-" + stem)[:40]
+json.dump({"dashboard": d, "folderUid": sys.argv[2], "overwrite": True}, sys.stdout)
+' "$f" "$app" > "$work/body.json" || die "$f isn't a dashboard's JSON"
+    code=$(api POST /api/dashboards/db "$work/body.json")
+    [ "$code" = 200 ] || die "loading $f: HTTP $code: $(cat "$out")"
+    n=$((n + 1))
+  done
+  echo "lgtm: loaded $n dashboard(s) into $grafana/dashboards/f/$app/"
+}
+
+case ${1:-} in
+  up) up; status ;;
+  down)
+    if [ "$(state)" != absent ]; then
+      docker rm -f "$name" >/dev/null
+      echo "lgtm: removed $name; volume $volume keeps its data"
+    else
+      echo "lgtm: $name isn't running"
+    fi
+    ;;
+  status) status ;;
+  dashboards) [ $# -eq 3 ] || usage; dashboards "$2" "$3" ;;
+  *) usage ;;
+esac
