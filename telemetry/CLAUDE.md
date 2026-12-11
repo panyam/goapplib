@@ -7,6 +7,7 @@ The telemetry module, `github.com/panyam/goapplib/telemetry`: OpenTelemetry metr
 - The root package has `Start`, `Tap`, `Relay`, `Serve` and `Hub`. `telemetrycli` is the `<app> telemetry tap` cobra command. `FilterSlog` sends a log record whole to a local handler and only what an `Allow` passes to OpenTelemetry. `telemetrytest.Walk` checks an app's exports against the same `Allow`.
 - `cmd/otelhub` is the hub binary, shipped as `ghcr.io/panyam/goapplib-otelhub`. `charts/telemetry-hub` is a Helm library chart for an app's chart, and `charts/charts_test.go` renders it with `helm template` (skips without helm).
 - `lgtm/` holds the `lgtm` script and `lgtm.mk`. `make exercise-lgtm` runs them against a real `grafana/otel-lgtm`.
+- `charts/kindtest` has a sender pod and a stub app chart. `make exercise-hub-kind` installs them with the hub in a kind cluster (#345).
 
 ## Gotchas
 

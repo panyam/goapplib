@@ -6,7 +6,7 @@
 #   make ci       - Run all of CI, as GitHub runs it (scripts/ci.sh)
 #   make help     - Show available targets
 
-.PHONY: setup hooks prepush ci ci-test ci-exercise-wasmhost ci-exercise-islands ci-exercise-worker-state ci-exercise-tour ci-azurite ci-exercise-storage ci-exercise-lgtm ci-windows test go-test vulncheck test-datastore wasm-test exercise-wasmhost exercise-wasmhost-gen exercise-islands exercise-worker-state exercise-docsite exercise-tour exercise-storage exercise-lgtm help
+.PHONY: setup hooks prepush ci ci-test ci-exercise-wasmhost ci-exercise-islands ci-exercise-worker-state ci-exercise-tour ci-azurite ci-exercise-storage ci-exercise-lgtm ci-exercise-hub-kind ci-windows test go-test vulncheck test-datastore wasm-test exercise-wasmhost exercise-wasmhost-gen exercise-islands exercise-worker-state exercise-docsite exercise-tour exercise-storage exercise-lgtm exercise-hub-kind help
 
 GOROOT_WASM := $(shell go env GOROOT)/lib/wasm
 EXERCISE := exercise/wasmhost
@@ -32,7 +32,7 @@ prepush: go-test ## What the pre-push hook runs while CI runs on GitHub
 # Each job in .github/workflows/test.yml runs one ci-<group>; make ci runs them all (scripts/ci.sh).
 ci: ## Run all of CI
 	scripts/ci.sh all
-ci-test ci-exercise-wasmhost ci-exercise-islands ci-exercise-worker-state ci-exercise-tour ci-azurite ci-exercise-storage ci-exercise-lgtm ci-windows:
+ci-test ci-exercise-wasmhost ci-exercise-islands ci-exercise-worker-state ci-exercise-tour ci-azurite ci-exercise-storage ci-exercise-lgtm ci-exercise-hub-kind ci-windows:
 	scripts/ci.sh $(@:ci-%=%)
 
 test: go-test ## Run all tests
@@ -108,6 +108,11 @@ exercise-storage: ## Mission #150 exercise: the notes example app over a folder 
 # container, volume and ports of its own (#340).
 exercise-lgtm: ## The shared local Grafana stack: lgtm up, down and status, and an app's make lgtm
 	exercise/lgtm/run.sh
+
+# Go, with docker, kind, kubectl and helm: the telemetry-hub chart in a kind cluster of its own, with
+# two app pods pushing to the hub and one tap relayed from a port-forward (#345).
+exercise-hub-kind: ## The telemetry-hub chart in kind: two pods push, one port-forwarded tap shows both
+	cd telemetry && TELEMETRY_KIND=1 GOFLAGS=-buildvcs=false go test -count=1 -timeout 15m -run TestTheHubChartInKind -v ./charts/
 
 exercise-worker-state: ## Mission #74 exercise: a stateful service in a Web Worker, its memory, a reload, long jobs and an abort, in headless Chromium
 	cd $(WORKERSTATE) && pnpm install --frozen-lockfile

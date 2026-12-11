@@ -1,0 +1,27 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-sender
+spec:
+  replicas: {{ .Values.sender.replicas }}
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}-sender
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}-sender
+    spec:
+      containers:
+        - name: sender
+          image: {{ .Values.sender.image | quote }}
+          imagePullPolicy: Never
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ include "telemetry-hub.endpoint" . | quote }}
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: k8s.pod.name=$(POD_NAME)
