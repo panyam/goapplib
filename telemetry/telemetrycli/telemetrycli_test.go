@@ -4,28 +4,46 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/panyam/goapplib/telemetry"
 )
 
-// run runs `telemetry tap args...` under ctx and returns its stderr and error.
-func run(ctx context.Context, args ...string) (string, error) {
+// syncBuffer is a bytes.Buffer a test can read while the command writes it.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+// run runs `telemetry tap args...` under ctx, writing its output to out, and returns its error.
+func run(ctx context.Context, out io.Writer, args ...string) error {
 	c := Command("demo")
-	var out bytes.Buffer
-	c.SetOut(&out)
-	c.SetErr(&out)
+	c.SetOut(out)
+	c.SetErr(out)
 	c.SetArgs(append([]string{"tap"}, args...))
-	err := c.ExecuteContext(ctx)
-	return out.String(), err
+	return c.ExecuteContext(ctx)
 }
 
 func TestTapWantsAServer(t *testing.T) {
-	if _, err := run(context.Background()); err == nil || !strings.Contains(err.Error(), "--server") {
+	if err := run(context.Background(), io.Discard); err == nil || !strings.Contains(err.Error(), "--server") {
 		t.Errorf("tap with no --server returned %v, want an error naming --server", err)
 	}
 }
@@ -33,7 +51,7 @@ func TestTapWantsAServer(t *testing.T) {
 func TestTapRefusesAServerThatIsNotATap(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	defer srv.Close()
-	if _, err := run(context.Background(), "--server", srv.URL); !errors.Is(err, telemetry.ErrNotATap) {
+	if err := run(context.Background(), io.Discard, "--server", srv.URL); !errors.Is(err, telemetry.ErrNotATap) {
 		t.Errorf("tap returned %v, want ErrNotATap", err)
 	}
 }
@@ -45,23 +63,56 @@ func TestTapRelaysUntilCancelled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	type result struct {
-		out string
-		err error
-	}
-	done := make(chan result, 1)
-	go func() {
-		out, err := run(ctx, "--server", "http://"+bound, "--to", "http://127.0.0.1:1")
-		done <- result{out, err}
-	}()
-	for deadline := time.Now().Add(5 * time.Second); !tap.Connected(); time.Sleep(time.Millisecond) {
+	out := &syncBuffer{}
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, out, "--server", "http://"+bound, "--to", "http://127.0.0.1:1") }()
+	// The command prints "tapping" once it has read the tap's headers, after the tap counts it.
+	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(out.String(), "tapping"); time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatal("tap never connected")
+			t.Fatalf("tap never connected; printed %q", out.String())
 		}
 	}
 	cancel()
-	r := <-done
-	if r.err != nil || !strings.Contains(r.out, "tapping http://"+bound) || !strings.Contains(r.out, "relayed 0 metric exports") {
-		t.Errorf("tap returned %v and printed %q", r.err, r.out)
+	err = <-done
+	if err != nil || !strings.Contains(out.String(), "tapping http://"+bound) || !strings.Contains(out.String(), "relayed 0 metric exports, 0 span batches and 0 log batches") {
+		t.Errorf("tap returned %v and printed %q", err, out.String())
+	}
+}
+
+// TestTapCountsEachKind relays a metrics, a traces and a logs body into a collector, and wants each
+// counted under its own kind. Relay posts frames in order and counts each before reading the next,
+// so a second metrics frame reaching the collector means the logs frame has been counted.
+func TestTapCountsEachKind(t *testing.T) {
+	got := make(chan string, 4)
+	col := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got <- r.URL.Path }))
+	defer col.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", telemetry.TapContentType)
+		for _, k := range []byte{telemetry.FrameMetrics, telemetry.FrameTraces, telemetry.FrameLogs, telemetry.FrameMetrics} {
+			_ = telemetry.WriteFrame(w, k, []byte("x"))
+		}
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	out := &syncBuffer{}
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, out, "--server", srv.URL, "--to", col.URL) }()
+	for range 4 {
+		select {
+		case <-got:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the collector didn't get four posts")
+		}
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	// The second metrics frame may or may not be counted by the time the command stops.
+	if !strings.Contains(out.String(), " metric exports, 1 span batches and 1 log batches") {
+		t.Errorf("tap printed %q", out.String())
 	}
 }
