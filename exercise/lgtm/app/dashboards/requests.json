@@ -1,0 +1,15 @@
+{
+  "uid": "exercise-demo-requests",
+  "title": "Demo requests",
+  "tags": ["exercise-demo"],
+  "schemaVersion": 39,
+  "templating": {"list": []},
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Requests",
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+      "targets": [{"expr": "sum(rate(notes_requests_total{service_name=\"exercise-demo\"}[5m]))"}]
+    }
+  ]
+}

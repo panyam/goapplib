@@ -47,6 +47,8 @@ docker run -p 3000:3000 -p 4318:4318 grafana/otel-lgtm
 notes telemetry tap --server http://localhost:9464 --to http://localhost:4318
 ```
 
+On a machine with several apps, [Local Grafana](../lgtm/) runs one shared stack, and `make lgtm` loads each app's dashboards into a folder of its own.
+
 It posts each frame to the collector, and reconnects when the app restarts. It waits a second before the first retry, then twice as long after each failure, up to half a minute. A frame the collector refuses is lost, and the stream goes on. A server that answers with anything other than a tap's stream stops it with `ErrNotATap`, since a retry wouldn't help. `Relay` does the same from Go.
 
 ## One tap for a deployment
