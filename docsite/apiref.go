@@ -44,6 +44,9 @@ var apiPackages = []apiPackage{
 	{"storage/drivers/gcs", "github.com/panyam/goapplib/storage/drivers/gcs", "gcs"},
 	{"storage/backends/gorm", "github.com/panyam/goapplib/storage/backends/gorm", "gormstore"},
 	{"storage/backends/gae", "github.com/panyam/goapplib/storage/backends/gae", "gaestore"},
+	{"telemetry", "github.com/panyam/goapplib/telemetry", "telemetry"},
+	{"telemetry/telemetrycli", "github.com/panyam/goapplib/telemetry/telemetrycli", "telemetrycli"},
+	{"telemetry/telemetrytest", "github.com/panyam/goapplib/telemetry/telemetrytest", "telemetrytest"},
 }
 
 // apiGuides links a symbol to the guide page that teaches it, which its entry in the reference
