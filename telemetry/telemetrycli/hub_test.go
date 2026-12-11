@@ -1,4 +1,4 @@
-package main
+package telemetrycli
 
 import (
 	"bufio"
@@ -29,7 +29,7 @@ func TestTheHubBinaryWiresItsFlags(t *testing.T) {
 	done := make(chan error, 1)
 	var log bytes.Buffer
 	go func() {
-		done <- run(ctx, []string{"--listen", "127.0.0.1:0", "--tap", "127.0.0.1:0", "--upstream", up.URL, "--upstream-header", "Dd-Api-Key=k"},
+		done <- RunHub(ctx, []string{"--listen", "127.0.0.1:0", "--tap", "127.0.0.1:0", "--upstream", up.URL, "--upstream-header", "Dd-Api-Key=k"},
 			&log, func(listen, tap string) { addrs <- [2]string{listen, tap} })
 	}()
 	a := <-addrs
@@ -78,14 +78,14 @@ func TestTheHubBinaryWiresItsFlags(t *testing.T) {
 }
 
 func TestTheHubBinaryRefusesABadHeader(t *testing.T) {
-	if err := run(context.Background(), []string{"--upstream-header", "nokey"}, io.Discard, nil); err == nil {
+	if err := RunHub(context.Background(), []string{"--upstream-header", "nokey"}, io.Discard, nil); err == nil {
 		t.Error("run took --upstream-header nokey")
 	}
 }
 
 func TestTheHubBinaryRefusesABadEnvHeader(t *testing.T) {
 	t.Setenv("OTELHUB_UPSTREAM_HEADERS", "a=1,nokey")
-	if err := run(context.Background(), nil, io.Discard, nil); err == nil || !strings.Contains(err.Error(), "OTELHUB_UPSTREAM_HEADERS") {
+	if err := RunHub(context.Background(), nil, io.Discard, nil); err == nil || !strings.Contains(err.Error(), "OTELHUB_UPSTREAM_HEADERS") {
 		t.Errorf("run returned %v, want an error naming OTELHUB_UPSTREAM_HEADERS", err)
 	}
 }

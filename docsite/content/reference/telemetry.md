@@ -85,6 +85,18 @@ kubectl port-forward svc/<release>-telemetry 9464
 notes telemetry tap --server http://localhost:9464 --to http://localhost:4318
 ```
 
+A registry that approves images one at a time may refuse a second image. The hub also runs from the app's own binary, as `notes telemetry hub`, since `telemetrycli.Command` includes it beside `tap`. The chart runs it from the app's image with three values:
+
+```yaml
+telemetryHub:
+  enabled: true
+  image: {repository: ghcr.io/acme/notes, tag: v1.4.0}
+  command: [notes, telemetry, hub]
+  podSecurityContext: {runAsNonRoot: true, runAsUser: 10001}
+```
+
+`podSecurityContext` carries the uid the app's image runs as. The kubelet won't start an image whose `USER` is a name under `runAsNonRoot` without it. An app with its own command-line framework calls `telemetrycli.RunHub` with the same arguments.
+
 The hub runs one replica, since a second would split the pods' pushes across two taps.
 
 ## Logs with free text
