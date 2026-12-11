@@ -1,8 +1,10 @@
 // Package telemetrycli has the cobra commands an app mounts to work with its telemetry, as
-// `<app> telemetry tap`.
+// `<app> telemetry tap` and `<app> telemetry hub`.
 package telemetrycli
 
 import (
+	"errors"
+	"flag"
 	"fmt"
 	"os/signal"
 	"sync/atomic"
@@ -13,14 +15,14 @@ import (
 	"github.com/panyam/goapplib/telemetry"
 )
 
-// Command returns `telemetry`, with `tap` under it. app is the binary's name, used in the help.
-// An app adds it to its root command.
+// Command returns `telemetry`, with `tap` and `hub` under it. app is the binary's name, used in the
+// help. An app adds it to its root command.
 func Command(app string) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "telemetry",
 		Short: "Work with an app's OpenTelemetry output",
 	}
-	c.AddCommand(tapCommand(app))
+	c.AddCommand(tapCommand(app), hubCommand(app))
 	return c
 }
 
@@ -62,4 +64,27 @@ grafana/otel-lgtm on a laptop. It reconnects when the app restarts, and runs unt
 	c.Flags().StringVar(&server, "server", "", "the tap's base URL, such as http://localhost:9464")
 	c.Flags().StringVar(&to, "to", "http://localhost:4318", "the OTLP/HTTP collector's base URL; each export goes to /v1/metrics, /v1/traces or /v1/logs under it")
 	return c
+}
+
+func hubCommand(app string) *cobra.Command {
+	return &cobra.Command{
+		Use:   "hub [--listen :4318] [--tap :9464] [--upstream URL] [--upstream-header k=v]...",
+		Short: "Run the telemetry hub every pod of a deployment pushes to",
+		Long: `hub runs an OTLP/HTTP receiver that every pod pushes to, serves one tap for all of them, and
+forwards each body to --upstream when it is set. It is the hub the otelhub image runs, from this
+binary, so a deployment needs no second image. OTELHUB_UPSTREAM_HEADERS adds upstream headers as
+k1=v1,k2=v2. Run it with -h for its flags.`,
+		Example: fmt.Sprintf(`  %s telemetry hub --upstream http://datadog-agent:4318`, app),
+		// RunHub parses the flags, so the otelhub binary and this command share one set.
+		DisableFlagParsing: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGINT, syscall.SIGTERM)
+			defer stop()
+			err := RunHub(ctx, args, cmd.ErrOrStderr(), nil)
+			if errors.Is(err, flag.ErrHelp) {
+				return nil
+			}
+			return err
+		},
+	}
 }

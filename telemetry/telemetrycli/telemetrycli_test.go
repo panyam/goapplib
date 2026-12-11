@@ -1,10 +1,12 @@
 package telemetrycli
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -115,4 +117,76 @@ func TestTapCountsEachKind(t *testing.T) {
 	if !strings.Contains(out.String(), " metric exports, 1 span batches and 1 log batches") {
 		t.Errorf("tap printed %q", out.String())
 	}
+}
+
+// TestTheTelemetryHubCommandRunsTheHub runs `telemetry hub` through the cobra command an app
+// mounts, pushes one body, and wants it on the tap.
+func TestTheTelemetryHubCommandRunsTheHub(t *testing.T) {
+	listen, tap := spare(t), spare(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	c := Command("demo")
+	var out syncBuffer
+	c.SetOut(&out)
+	c.SetErr(&out)
+	c.SetArgs([]string{"hub", "--listen", listen, "--tap", tap})
+	done := make(chan error, 1)
+	go func() { done <- c.ExecuteContext(ctx) }()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if r, err := http.Get("http://" + listen + "/healthz"); err == nil {
+			r.Body.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the hub never answered /healthz; printed %q", out.String())
+		}
+	}
+	resp, err := http.Get("http://" + tap + telemetry.TapPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	push, err := http.Post("http://"+listen+"/v1/logs", "application/x-protobuf", strings.NewReader("l"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	push.Body.Close()
+	r := bufio.NewReader(resp.Body)
+	for {
+		kind, body, err := telemetry.ReadFrame(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if kind == telemetry.FrameLogs {
+			if string(body) != "l" {
+				t.Errorf("the tap got %q, want l", body)
+			}
+			break
+		}
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Errorf("telemetry hub returned %v", err)
+	}
+}
+
+func TestTheTelemetryHubCommandAnswersHelp(t *testing.T) {
+	c := Command("demo")
+	var out bytes.Buffer
+	c.SetOut(&out)
+	c.SetErr(&out)
+	c.SetArgs([]string{"hub", "-h"})
+	if err := c.Execute(); err != nil || !strings.Contains(out.String(), "-upstream-header") {
+		t.Errorf("telemetry hub -h returned %v and printed %q", err, out.String())
+	}
+}
+
+// spare returns a free 127.0.0.1 address.
+func spare(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	return ln.Addr().String()
 }
