@@ -7,6 +7,7 @@
 #   scripts/ci.sh exercise-wasmhost      and the other exercise-* groups: one browser exercise each
 #   scripts/ci.sh azurite                the azblob tests against its own Azurite on a free port
 #   scripts/ci.sh exercise-storage       the notes app over a folder mount and a fake GitHub
+#   scripts/ci.sh exercise-lgtm          lgtm and lgtm.mk against a real grafana/otel-lgtm, with docker
 #   scripts/ci.sh windows                go vet and go test in each storage module; GitHub runs it on Windows
 #   scripts/ci.sh all                    every group
 #
@@ -14,7 +15,7 @@
 # `local-ci-summary:` line, also written to $GITHUB_STEP_SUMMARY on GitHub.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-groups_all=(test exercise-wasmhost exercise-islands exercise-worker-state exercise-tour azurite exercise-storage windows)
+groups_all=(test exercise-wasmhost exercise-islands exercise-worker-state exercise-tour azurite exercise-storage exercise-lgtm windows)
 group=${1:-all}
 case " all ${groups_all[*]} " in *" $group "*) ;; *) echo "usage: $0 [all|${groups_all[*]// /|}]" >&2; exit 2 ;; esac
 
@@ -56,6 +57,7 @@ run_group() {
     exercise-worker-state) step exercise-worker-state make exercise-worker-state ;;
     exercise-tour) step exercise-tour make exercise-tour ;;
     exercise-storage) step exercise-storage make exercise-storage ;;
+    exercise-lgtm) step exercise-lgtm make exercise-lgtm ;;
     windows)
       # Every module runs before the group fails, so one run shows each module that breaks.
       for m in $(scripts/go-modules.sh | grep '^storage'); do
@@ -95,7 +97,7 @@ go_pkgs=$(total '^ok[[:space:]]' make-test azurite exercise-storage $(cd "$log_d
 ts_tests=$({ grep -hE '^[[:space:]]*Tests[[:space:]]+[0-9]+ passed' "$log_dir"/make-test.log 2>/dev/null || true; } | { grep -oE '[0-9]+ passed' || true; } | awk '{n += $1} END {print n + 0}')
 [ "$ts_tests" = 0 ] || summary+=("$ts_tests TS tests")
 # The tour marks a check `ok` or `pending <ticket>`; the other exercises `PASS` or `FAIL (pending <ticket>)`.
-checks=$(total '^(PASS|ok) ' exercise-wasmhost exercise-islands exercise-worker-state exercise-tour)
+checks=$(total '^(PASS|ok) ' exercise-wasmhost exercise-islands exercise-worker-state exercise-tour exercise-lgtm)
 pending=$(total '^(FAIL \(pending|pending) ' exercise-wasmhost exercise-islands exercise-worker-state exercise-tour)
 [ "$checks" = 0 ] || summary+=("$checks exercise checks, $pending pending")
 [ "$failed" = 0 ] || summary+=("FAILED")

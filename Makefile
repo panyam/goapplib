@@ -6,7 +6,7 @@
 #   make ci       - Run all of CI, as GitHub runs it (scripts/ci.sh)
 #   make help     - Show available targets
 
-.PHONY: setup hooks prepush ci ci-test ci-exercise-wasmhost ci-exercise-islands ci-exercise-worker-state ci-exercise-tour ci-azurite ci-exercise-storage ci-windows test go-test vulncheck test-datastore wasm-test exercise-wasmhost exercise-wasmhost-gen exercise-islands exercise-worker-state exercise-docsite exercise-tour exercise-storage exercise-lgtm help
+.PHONY: setup hooks prepush ci ci-test ci-exercise-wasmhost ci-exercise-islands ci-exercise-worker-state ci-exercise-tour ci-azurite ci-exercise-storage ci-exercise-lgtm ci-windows test go-test vulncheck test-datastore wasm-test exercise-wasmhost exercise-wasmhost-gen exercise-islands exercise-worker-state exercise-docsite exercise-tour exercise-storage exercise-lgtm help
 
 GOROOT_WASM := $(shell go env GOROOT)/lib/wasm
 EXERCISE := exercise/wasmhost
@@ -32,7 +32,7 @@ prepush: go-test ## What the pre-push hook runs while CI runs on GitHub
 # Each job in .github/workflows/test.yml runs one ci-<group>; make ci runs them all (scripts/ci.sh).
 ci: ## Run all of CI
 	scripts/ci.sh all
-ci-test ci-exercise-wasmhost ci-exercise-islands ci-exercise-worker-state ci-exercise-tour ci-azurite ci-exercise-storage ci-windows:
+ci-test ci-exercise-wasmhost ci-exercise-islands ci-exercise-worker-state ci-exercise-tour ci-azurite ci-exercise-storage ci-exercise-lgtm ci-windows:
 	scripts/ci.sh $(@:ci-%=%)
 
 test: go-test ## Run all tests
