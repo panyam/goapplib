@@ -21,7 +21,7 @@ include $(shell go list -m -f '{{`{{.Dir}}`}}' github.com/panyam/goapplib/teleme
 
 Then `make lgtm` starts the stack if it isn't running, waits for Grafana, creates the folder `notes`, and loads each `deploy/grafana/*.json` into it. It overwrites what's there, so a rerun leaves one copy of each dashboard. A dashboard with no `uid` gets `notes-<file name>`, so it's overwritten on the next run too, rather than added again. It prints the folder's URL.
 
-The app sends its telemetry to the stack by push, with `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318`, or through a tap and `<app> telemetry tap --to http://localhost:4318`.
+The app sends its telemetry to the stack by push, with `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318`, or through a tap and `<app> telemetry tap --to http://localhost:4318`. [Telemetry](../telemetry/) covers both.
 
 `make lgtm-up`, `make lgtm-down` and `make lgtm-status` run the script's other commands:
 
