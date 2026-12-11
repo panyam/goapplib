@@ -5,7 +5,7 @@ description: "Send an app's OpenTelemetry metrics and spans to a collector, by O
 
 Picture an app running in a cluster, and you on a laptop with Grafana. The app can push its metrics and spans to a collector in the cluster, if there is one. Your laptop's collector is out of the app's reach, though. So the app serves a tap, which streams its telemetry to whoever connects. On the laptop, `<app> telemetry tap` reads the stream and posts it into the local collector.
 
-`github.com/panyam/goapplib/telemetry` is a Go module of its own in goapplib's repo, tagged `telemetry/vX.Y.Z`. It came from agni's server, and it knows no app. Each app makes its own instruments and decides what its spans record.
+`github.com/panyam/goapplib/telemetry` is a Go module of its own in goapplib's repo, tagged `telemetry/vX.Y.Z`. It knows no app. Each app makes its own instruments and decides what its spans record.
 
 ## Start
 
