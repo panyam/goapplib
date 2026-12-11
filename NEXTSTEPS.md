@@ -7,12 +7,12 @@ Maintained by /checkpoint: one thread per branch, pruned when the branch merges.
 
 - 2026-12-10: CI runs in `CI_MODE=local` on local-ci v0.5.0 (PR #331): local-ci-serve on this Mac runs `make ci` for pushes and new heads of main, and a fork's PR still runs on GitHub. Dashboard: http://localci:7317, pipeline: http://localci:7317/pipeline.
 - No active mission. #312 (`blobs` SignedBy) is the ready P2. #322 has no priority yet.
-- The telemetry module (#339, #340, #341) merged on 2026-12-11 and first ships in v0.8.29, with `telemetry/v0.8.29` tagged by hand. v0.8.28 contains it but has no `telemetry/` tag. #347 lists the module in `.dagbump.yaml` and makes CI fail on an unlisted one; until it merges, tag `telemetry/vX.Y.Z` by hand at each release.
-- #345: check the first `otelhub.yml` run (the image and the `telemetry-hub` chart on ghcr), set both packages public once, and add a kind test of the chart. agni moves onto the module and turns the hub on in panyam/agni#2356.
+- The telemetry module (#339, #340, #341) first ships in v0.8.29 (published 2026-12-11), with `telemetry/v0.8.29` tagged by hand. v0.8.28 contains it but has no `telemetry/` tag. Since #347, `.dagbump.yaml` lists it and CI fails on an unlisted module, so later releases tag it.
+- v0.8.29's `otelhub.yml` pushed `ghcr.io/panyam/goapplib-otelhub:v0.8.29` and the `telemetry-hub` 0.8.29 chart, both pullable anonymously. #345 waits on a kind test of the chart. agni moves onto the module and turns the hub on in panyam/agni#2356.
 - Consumer tickets still open from earlier releases: panyam/agni#2166 (seeds and build id), panyam/leetcoach#48, and panyam/thambura#213 (vendored templates; thambura and excaliframe still vendor `ProfilePage.html`, and their next copy needs `path` in their FuncMap). panyam/templar#14 (re-rendering a loaded template) is open there.
 - Waiting on consumers to port onto tsappkit-dock 0.7.11: panyam/diffpp#172 and turnforge/lilbattle#203. lilbattle#203 also needs lilbattle's dockview 1.17 upgraded to 4.13+ first. lilbattle#201 (the v0.7.3 upgrade) is still open. #146 waits on lilbattle's mobile port.
 - Waiting: content services (#6–#9, #13–#15, #17), #18, #19, #28, #29, #43, #44, #49, #56, #64, #82, #83, #118, #146, #223, #225, #267, #283, #310.
-- This run: merged #342, #343 and #344 and released v0.8.29. Dropped the v0.8.23 line and panyam/agni#2321 (closed). No branch threads are open.
+- This run: merged #342, #343, #344 and #347, and published v0.8.29. Dropped the v0.8.23 line and panyam/agni#2321 (closed). No branch threads are open.
 
 ## Across threads
 
