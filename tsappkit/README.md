@@ -8,7 +8,7 @@ The guides are at https://panyam.github.io/goapplib/. This page lists what's in 
 npm install @panyam/tsappkit
 ```
 
-goapplib and the packages share one version, so goapplib `v0.8.33` goes with `@panyam/tsappkit@0.8.33`.
+goapplib and the packages share one version, so goapplib `v0.8.34` goes with `@panyam/tsappkit@0.8.34`.
 
 ## `@panyam/tsappkit`
 
