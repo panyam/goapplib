@@ -3,7 +3,9 @@ package telemetry
 import (
 	"context"
 	"errors"
+	"go.opentelemetry.io/otel/attribute"
 	"log/slog"
+	"os"
 	"time"
 
 	"go.opentelemetry.io/contrib/bridges/otelslog"
@@ -53,15 +55,37 @@ func (p *Providers) Shutdown(ctx context.Context) error {
 }
 
 // Start makes a meter provider, a tracer provider and a logger provider whose metrics, spans and
-// logs go to out. Their
-// resource names the service app at version. OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES go
-// on top, so an operator's service name wins over app. A malformed OTEL_RESOURCE_ATTRIBUTES is
+// logs go to out. Their resource names the service app at version, and the instance by the host's
+// name, as service.instance.id. In a Kubernetes pod, which KUBERNETES_SERVICE_HOST shows, it names
+// the pod too, as k8s.pod.name, since Kubernetes names a pod's host after the pod. So several
+// replicas pushing to one collector keep their own series, with nothing set in the environment
+// (goapplib issue 355). attrs adds an app's own attributes, such as the role a replica runs. The
+// environment goes on top of all of these: OTEL_SERVICE_NAME, OTEL_SERVICE_INSTANCE_ID and
+// OTEL_RESOURCE_ATTRIBUTES, so an operator's values win. A malformed OTEL_RESOURCE_ATTRIBUTES is
 // read as far as it parses.
-func Start(ctx context.Context, app, version string, out Outlets) (*Providers, error) {
-	res, err := resource.Merge(resource.Default(), resource.NewSchemaless(
-		semconv.ServiceName(app), semconv.ServiceVersion(version)))
+func Start(ctx context.Context, app, version string, out Outlets, attrs ...attribute.KeyValue) (*Providers, error) {
+	base := []attribute.KeyValue{semconv.ServiceName(app), semconv.ServiceVersion(version)}
+	if host, err := os.Hostname(); err == nil && host != "" {
+		base = append(base, semconv.ServiceInstanceID(host))
+		if os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
+			base = append(base, semconv.K8SPodName(host))
+		}
+	}
+	// resource.Default would read the environment once per process and keep it, so a second Start
+	// saw the first one's OTEL_RESOURCE_ATTRIBUTES. The SDK's own attributes come from
+	// WithTelemetrySDK, and the environment is read below on each call.
+	sdk, err := resource.New(ctx, resource.WithTelemetrySDK())
 	if err != nil {
 		return nil, err
+	}
+	res, err := resource.Merge(sdk, resource.NewSchemaless(append(base, attrs...)...))
+	if err != nil {
+		return nil, err
+	}
+	if id := os.Getenv("OTEL_SERVICE_INSTANCE_ID"); id != "" {
+		if merged, err := resource.Merge(res, resource.NewSchemaless(semconv.ServiceInstanceID(id))); err == nil {
+			res = merged
+		}
 	}
 	// A malformed OTEL_RESOURCE_ATTRIBUTES gives a partial resource and an error. Keep what parsed
 	// rather than refuse to start.

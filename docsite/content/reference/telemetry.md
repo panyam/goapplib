@@ -9,7 +9,7 @@ Picture an app running in a cluster, and you on a laptop with Grafana. The app c
 
 ## Start
 
-`Start` makes a meter provider, a tracer provider and a logger provider. Their resource names the app and its version. `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` go on top, so an operator's name wins.
+`Start` makes a meter provider, a tracer provider and a logger provider. Their resource names the app and its version, and the instance by the host's name as `service.instance.id`. In a Kubernetes pod it names the pod too, as `k8s.pod.name`, since Kubernetes names a pod's host after the pod, so several replicas keep their own series with nothing set in the environment (#355). An app passes attributes of its own as `Start`'s last arguments, such as the role a replica runs. `OTEL_SERVICE_NAME`, `OTEL_SERVICE_INSTANCE_ID` and `OTEL_RESOURCE_ATTRIBUTES` go on top of all of these, so an operator's values win.
 
 ```go
 tap := telemetry.NewTap()
@@ -76,7 +76,7 @@ dependencies:
 {{`{{- end }}`}}
 ```
 
-The app's pods set `OTEL_EXPORTER_OTLP_ENDPOINT` to `{{`{{ include "telemetry-hub.endpoint" . }}`}}`, and each sets its pod name in `OTEL_RESOURCE_ATTRIBUTES` (`k8s.pod.name=$(POD_NAME)`), so a dashboard can split by pod. `.Values.telemetryHub.upstream` names the upstream. An API key for it goes in a Secret, holding `k1=v1,k2=v2`, which `upstreamHeadersSecret.name` and `.key` point at. The chart's [README](https://github.com/panyam/goapplib/tree/main/telemetry/charts/telemetry-hub) lists every value.
+The app's pods set `OTEL_EXPORTER_OTLP_ENDPOINT` to `{{`{{ include "telemetry-hub.endpoint" . }}`}}`, and `Start` names each pod from its host, so a dashboard can split by pod. `.Values.telemetryHub.upstream` names the upstream. An API key for it goes in a Secret, holding `k1=v1,k2=v2`, which `upstreamHeadersSecret.name` and `.key` point at. The chart's [README](https://github.com/panyam/goapplib/tree/main/telemetry/charts/telemetry-hub) lists every value.
 
 Then one port-forward shows every pod:
 
