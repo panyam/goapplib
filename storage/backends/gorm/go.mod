@@ -5,7 +5,7 @@ go 1.26.9
 toolchain go1.27.5
 
 require (
-	github.com/panyam/goapplib/storage v0.8.32
+	github.com/panyam/goapplib/storage v0.8.33
 	gorm.io/driver/sqlite v1.6.0
 	gorm.io/gorm v1.31.1
 )
