@@ -1,14 +1,14 @@
 # local-ci: github-only. npm trusted publishing needs GitHub's OIDC token.
 name: Publish to npm
 
-# Publishes @panyam/tsappkit, @panyam/tsappkit-solid and @panyam/tsappkit-dock when a release tag
+# Publishes @panyam/tsappkit, @panyam/tsappkit-solid and @panyam/tsappkit-dock when a published GitHub release
 # carries a version npm doesn't have yet (scripts/npm-publish.sh). Auth is npm
 # trusted publishing: each package names this repo and this file as its
 # publisher on npmjs.com, so there is no token to store or rotate.
 
 on:
-  push:
-    tags: ["v*"]
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
