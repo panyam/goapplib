@@ -1,0 +1,7 @@
+sender:
+  image: goapplib-kindtest-sender:kindtest
+  replicas: 2
+telemetryHub:
+  image:
+    repository: goapplib-otelhub
+    tag: kindtest

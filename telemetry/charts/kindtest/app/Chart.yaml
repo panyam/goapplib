@@ -1,0 +1,9 @@
+apiVersion: v2
+name: kindtest-app
+description: A stub app for the telemetry-hub chart's kind test (#345). Two sender pods push to the hub.
+version: 0.1.0
+dependencies:
+  - name: telemetry-hub
+    version: 0.0.0
+    # The kind test copies this chart and points this at the checkout's telemetry-hub.
+    repository: file://../../telemetry-hub

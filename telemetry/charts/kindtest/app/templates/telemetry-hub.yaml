@@ -1,0 +1,3 @@
+{{ include "telemetry-hub.deployment" . }}
+---
+{{ include "telemetry-hub.service" . }}
