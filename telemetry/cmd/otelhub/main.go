@@ -1,5 +1,5 @@
 // Command otelhub is the telemetry hub every pod of an app pushes to (goapplib #341). It runs an
-// OTLP/HTTP receiver, serves one tap for every pod's metrics and spans, and forwards each body to
+// OTLP/HTTP receiver, serves one tap for every pod's metrics, spans and logs, and forwards each body to
 // an upstream collector when --upstream names one. It serves no app API and reads no app data.
 //
 //	otelhub --listen :4318 --tap :9464 [--upstream http://collector:4318] [--upstream-header k=v]...

@@ -24,7 +24,8 @@ func hubbed(t *testing.T, tap *Tap, up Upstream) (*Hub, *httptest.Server) {
 }
 
 // TestOneTapShowsEveryPod pushes from two senders, each with its own service name, to one hub. It
-// wants one tap client to see both senders' metrics and spans, and the upstream to get them too.
+// wants one tap client to see both senders' metrics, spans and logs, and the upstream to get them
+// too.
 func TestOneTapShowsEveryPod(t *testing.T) {
 	tap := NewTap()
 	up := newCollector(t)
@@ -39,10 +40,10 @@ func TestOneTapShowsEveryPod(t *testing.T) {
 		pods = append(pods, started(t, "demo", Outlets{Push: true}))
 	}
 	for _, p := range pods {
-		feed(t, p.Meter, p.Tracer)
+		feed(t, p)
 	}
 
-	// seen[service] has 'm' once a metrics body named it, and 't' once a traces body did.
+	// seen[service] holds each frame kind whose body named the service and carried what feed sent.
 	tapped := map[string]map[byte]bool{}
 	for !both(tapped) {
 		kind, body, err := ReadFrame(r)
@@ -61,26 +62,23 @@ func TestOneTapShowsEveryPod(t *testing.T) {
 	}
 }
 
-// note records which services a body of kind named.
+// note records which services a body of kind named, with what feed sent in it.
 func note(t *testing.T, seen map[string]map[byte]bool, kind byte, body []byte) {
 	t.Helper()
-	m, s, svc := decode(t, kind, body)
-	for name := range svc {
+	d := decode(t, kind, body)
+	for name := range d.services {
 		if seen[name] == nil {
 			seen[name] = map[byte]bool{}
 		}
-		if m["test.requests"] {
-			seen[name][FrameMetrics] = true
-		}
-		if s["test.span"] {
-			seen[name][FrameTraces] = true
-		}
+		seen[name][FrameMetrics] = seen[name][FrameMetrics] || d.metrics["test.requests"]
+		seen[name][FrameTraces] = seen[name][FrameTraces] || d.spans["test.span"]
+		seen[name][FrameLogs] = seen[name][FrameLogs] || d.logs["test.log"]
 	}
 }
 
 func both(seen map[string]map[byte]bool) bool {
 	for _, name := range []string{"demo-0", "demo-1"} {
-		if !seen[name][FrameMetrics] || !seen[name][FrameTraces] {
+		if !seen[name][FrameMetrics] || !seen[name][FrameTraces] || !seen[name][FrameLogs] {
 			return false
 		}
 	}
@@ -97,8 +95,8 @@ func TestAGzippedPushReachesTheTapUnzipped(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", hub.URL)
 	t.Setenv("OTEL_EXPORTER_OTLP_COMPRESSION", "gzip")
 	p := started(t, "demo", Outlets{Push: true})
-	feed(t, p.Meter, p.Tracer)
-	names(t, r, "test.requests", "test.span")
+	feed(t, p)
+	fed(t, r)
 	got := up.next(t)
 	if got.encoding != "gzip" {
 		t.Fatalf("the upstream got encoding %q, want gzip", got.encoding)
@@ -124,7 +122,9 @@ func TestTheHubRefusesWhatItCannotPassOn(t *testing.T) {
 		{"POST", "/v1/traces", "application/x-protobuf", "br", http.StatusUnsupportedMediaType},
 		{"POST", "/v1/traces", "application/x-protobuf", "gzip", http.StatusBadRequest},
 		{"GET", "/v1/metrics", "", "", http.StatusMethodNotAllowed},
-		{"POST", "/v1/logs", "application/x-protobuf", "", http.StatusNotFound},
+		{"POST", "/v1/profiles", "application/x-protobuf", "", http.StatusNotFound},
+		{"POST", "/x/v1/logs", "application/x-protobuf", "", http.StatusNotFound},
+		{"POST", "/v1/logs", "application/x-protobuf", "", http.StatusOK},
 		{"POST", "/v1/metrics", "application/x-protobuf", "", http.StatusOK},
 	} {
 		req, _ := http.NewRequest(c.method, hub.URL+c.path, bytes.NewReader([]byte("not gzip")))

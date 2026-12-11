@@ -17,7 +17,7 @@ const hubQueue = 256
 
 // Upstream is a collector a Hub forwards every body to, such as a customer's Datadog collector.
 type Upstream struct {
-	// URL is the collector's OTLP/HTTP base URL. Bodies go to /v1/metrics or /v1/traces under it.
+	// URL is the collector's OTLP/HTTP base URL. Bodies go to /v1/metrics, /v1/traces or /v1/logs under it.
 	URL string
 	// Header is added to each forwarded post, for a collector that wants an API key.
 	Header http.Header
@@ -25,8 +25,8 @@ type Upstream struct {
 	Client *http.Client
 }
 
-// Hub is an OTLP/HTTP receiver that every pod of a deployment pushes to. It sends each body it
-// receives to the clients of its Tap, so one tap shows every pod, and forwards the body unchanged
+// Hub is an OTLP/HTTP receiver that every pod of a deployment pushes to, for metrics, traces and
+// logs. It sends each body it receives to the clients of its Tap, so one tap shows every pod, and forwards the body unchanged
 // to an Upstream when one is set.
 //
 // A hub passes on bytes each app's own telemetry already made safe, so it checks no allowlist.
@@ -62,15 +62,10 @@ func (h *Hub) Forwarded() int64 { return h.posted.Load() }
 // UpstreamDropped counts the bodies the upstream refused or never got.
 func (h *Hub) UpstreamDropped() int64 { return h.upFailed.Load() }
 
-// ServeHTTP takes a POST to /v1/metrics or /v1/traces.
+// ServeHTTP takes a POST to /v1/metrics, /v1/traces or /v1/logs.
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	var kind byte
-	switch r.URL.Path {
-	case "/v1/metrics":
-		kind = FrameMetrics
-	case "/v1/traces":
-		kind = FrameTraces
-	default:
+	kind, ok := frameKind(r.URL.Path)
+	if !ok || framePaths[kind] != r.URL.Path {
 		http.NotFound(w, r)
 		return
 	}
