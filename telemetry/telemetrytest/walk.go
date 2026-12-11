@@ -1,6 +1,6 @@
 // Package telemetrytest checks what an app's telemetry exports against what the app allows, so an
-// app can prove its metrics and spans name nothing they must not, such as a user's file or a
-// customer's data.
+// app can prove its metrics, spans and logs name nothing they must not, such as a user's file or
+// a customer's data.
 package telemetrytest
 
 import (
@@ -8,36 +8,48 @@ import (
 	"slices"
 
 	"go.opentelemetry.io/otel/attribute"
+	sdklog "go.opentelemetry.io/otel/sdk/log"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
 // Allow says what an app's telemetry may carry.
 type Allow struct {
-	// Keys are the attribute keys allowed on a metric point, a span or an event.
+	// Keys are the attribute keys allowed on a metric point, a span, an event or a log record, and
+	// in a log body that is a map.
 	Keys []attribute.Key
 	// Value reports whether a string may appear as a string attribute's value, a span's name, an
-	// event's name or a span's status description. Every such string goes through it. Metric
-	// names and numeric values do not.
+	// event's name, a span's status description, a log record's event name, or a
+	// string anywhere in a log record's body. Every such string goes through it. Metric names, severities and
+	// numeric values do not.
 	Value func(string) bool
+}
+
+// Exported is what an app's telemetry produced in a test.
+type Exported struct {
+	// Metrics come from an sdkmetric.ManualReader's Collect.
+	Metrics metricdata.ResourceMetrics
+	// Spans come from a tracetest.SpanRecorder's Ended.
+	Spans []sdktrace.ReadOnlySpan
+	// Logs come from a LogRecorder's Records.
+	Logs []sdklog.Record
 }
 
 // Walked is what Walk read and found.
 type Walked struct {
-	// Points, Spans and Events count what the walk read. A test checks them, so a walk over
+	// Points, Spans, Events and Logs count what the walk read. A test checks them, so a walk over
 	// nothing doesn't pass by default.
-	Points, Spans, Events int
+	Points, Spans, Events, Logs int
 	// Problems describe each key and string the walk refused, one per line, naming where it was.
 	Problems []string
 }
 
-// Walk reads every metric point in rm, and every span and span event in spans, against allow. A
-// test gets rm from an sdkmetric.ManualReader and spans from a tracetest.SpanRecorder, and reports
+// Walk reads every metric point, span, span event and log record in e against allow. A test reports
 // each of Walked.Problems with t.Error. Walk refuses a metric of a data type it can't read rather
 // than skip it.
-func Walk(rm metricdata.ResourceMetrics, spans []sdktrace.ReadOnlySpan, allow Allow) Walked {
+func Walk(e Exported, allow Allow) Walked {
 	var w Walked
-	for _, sm := range rm.ScopeMetrics {
+	for _, sm := range e.Metrics.ScopeMetrics {
 		for _, m := range sm.Metrics {
 			sets, ok := pointSets(m.Data)
 			if !ok {
@@ -49,7 +61,7 @@ func Walk(rm metricdata.ResourceMetrics, spans []sdktrace.ReadOnlySpan, allow Al
 			}
 		}
 	}
-	for _, s := range spans {
+	for _, s := range e.Spans {
 		w.Spans++
 		where := "span " + s.Name()
 		w.check(allow, "span", []string{s.Name()}, s.Attributes())
@@ -60,6 +72,20 @@ func Walk(rm metricdata.ResourceMetrics, spans []sdktrace.ReadOnlySpan, allow Al
 			w.Events++
 			w.check(allow, where+" event", []string{ev.Name}, ev.Attributes)
 		}
+	}
+	for _, r := range e.Logs {
+		w.Logs++
+		var attrs []attribute.KeyValue
+		r.WalkAttributes(func(kv attribute.KeyValue) bool {
+			attrs = append(attrs, kv)
+			return true
+		})
+		var names []string
+		if n := r.EventName(); n != "" {
+			names = append(names, n)
+		}
+		w.check(allow, "log", names, attrs)
+		w.strings(allow, "log body", r.Body())
 	}
 	return w
 }
@@ -74,15 +100,33 @@ func (w *Walked) check(allow Allow, where string, names []string, attrs []attrib
 		if !slices.Contains(allow.Keys, a.Key) {
 			w.Problems = append(w.Problems, fmt.Sprintf("%s: key %q", where, a.Key))
 		}
-		if a.Value.Type() == attribute.STRING && !allow.Value(a.Value.AsString()) {
-			w.Problems = append(w.Problems, fmt.Sprintf("%s: %s = %q", where, a.Key, a.Value.AsString()))
+		w.strings(allow, fmt.Sprintf("%s: %s", where, a.Key), a.Value)
+	}
+}
+
+// strings checks every string in v against allow.Value: a string, each string of a slice, and
+// each key and value of a map, at any depth.
+func (w *Walked) strings(allow Allow, where string, v attribute.Value) {
+	refuse := func(s string) {
+		if !allow.Value(s) {
+			w.Problems = append(w.Problems, fmt.Sprintf("%s holds %q", where, s))
 		}
-		if a.Value.Type() == attribute.STRINGSLICE {
-			for _, v := range a.Value.AsStringSlice() {
-				if !allow.Value(v) {
-					w.Problems = append(w.Problems, fmt.Sprintf("%s: %s holds %q", where, a.Key, v))
-				}
-			}
+	}
+	switch v.Type() {
+	case attribute.STRING:
+		refuse(v.AsString())
+	case attribute.STRINGSLICE:
+		for _, s := range v.AsStringSlice() {
+			refuse(s)
+		}
+	case attribute.SLICE:
+		for _, x := range v.AsSlice() {
+			w.strings(allow, where, x)
+		}
+	case attribute.MAP:
+		for _, kv := range v.AsMap() {
+			refuse(string(kv.Key))
+			w.strings(allow, where, kv.Value)
 		}
 	}
 }

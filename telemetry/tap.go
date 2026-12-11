@@ -7,13 +7,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
+	sdklog "go.opentelemetry.io/otel/sdk/log"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -25,9 +26,10 @@ const tapQueue = 64
 // keepaliveEvery is how often a quiet stream gets a keepalive frame. A test shortens it.
 var keepaliveEvery = 15 * time.Second
 
-// Tap streams an app's metric exports and span batches to every client connected to its Handler.
-// With no client connected, its span processor drops each span unbatched and its metric exporter
-// skips each export, so an app does no tap work until someone connects. A client that reads too
+// Tap streams an app's metric exports, span batches and log batches to every client connected to
+// its Handler. With no client connected, its span processor drops each span unbatched, its log
+// processor reports itself disabled so a logger skips building the record, and its metric exporter
+// skips each export. An app does no tap work until someone connects. A client that reads too
 // slowly loses frames, counted in Dropped, rather than growing a buffer.
 type Tap struct {
 	mu      sync.Mutex
@@ -118,7 +120,8 @@ func (t *Tap) Handler(ctx context.Context) http.Handler {
 
 // RoundTrip takes an OTLP/HTTP exporter's post and sends its body to the connected clients. The
 // tap's frames are then the bodies an exporter would send a collector, encoded by the OpenTelemetry
-// exporters themselves. It takes posts to /v1/metrics and /v1/traces, and errors on any other path.
+// exporters themselves. It takes posts to /v1/metrics, /v1/traces and /v1/logs, and errors on any
+// other path.
 func (t *Tap) RoundTrip(req *http.Request) (*http.Response, error) {
 	t.posts.Add(1)
 	body, err := io.ReadAll(req.Body)
@@ -126,14 +129,11 @@ func (t *Tap) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	switch {
-	case strings.HasSuffix(req.URL.Path, "/v1/metrics"):
-		t.send(FrameMetrics, body)
-	case strings.HasSuffix(req.URL.Path, "/v1/traces"):
-		t.send(FrameTraces, body)
-	default:
-		return nil, fmt.Errorf("telemetry: the tap takes /v1/metrics and /v1/traces, not %s", req.URL.Path)
+	kind, ok := frameKind(req.URL.Path)
+	if !ok {
+		return nil, fmt.Errorf("telemetry: the tap takes /v1/metrics, /v1/traces and /v1/logs, not %s", req.URL.Path)
 	}
+	t.send(kind, body)
 	return &http.Response{
 		StatusCode: http.StatusOK, Status: "200 OK", Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
 		Header:  http.Header{"Content-Type": {"application/x-protobuf"}},
@@ -142,25 +142,41 @@ func (t *Tap) RoundTrip(req *http.Request) (*http.Response, error) {
 	}, nil
 }
 
-// outlets builds the tap's metric reader and span processor. The exporters post to a host that
-// names no network, and the tap answers them in process.
-func (t *Tap) outlets(ctx context.Context, interval time.Duration) (sdkmetric.Reader, sdktrace.SpanProcessor, error) {
+// tapOutlets are the tap's metric reader, span processor and log processor.
+type tapOutlets struct {
+	metrics sdkmetric.Reader
+	spans   sdktrace.SpanProcessor
+	logs    sdklog.Processor
+}
+
+// outlets builds the tap's reader and processors. The exporters post to a host that names no
+// network, and the tap answers them in process.
+func (t *Tap) outlets(ctx context.Context, interval time.Duration) (tapOutlets, error) {
 	client := &http.Client{Transport: t}
 	mexp, err := otlpmetrichttp.New(ctx, otlpmetrichttp.WithEndpoint("tap.invalid"), otlpmetrichttp.WithInsecure(),
 		otlpmetrichttp.WithHTTPClient(client), otlpmetrichttp.WithCompression(otlpmetrichttp.NoCompression))
 	if err != nil {
-		return nil, nil, err
+		return tapOutlets{}, err
 	}
 	texp, err := otlptracehttp.New(ctx, otlptracehttp.WithEndpoint("tap.invalid"), otlptracehttp.WithInsecure(),
 		otlptracehttp.WithHTTPClient(client), otlptracehttp.WithCompression(otlptracehttp.NoCompression))
 	if err != nil {
-		return nil, nil, errors.Join(err, mexp.Shutdown(ctx))
+		return tapOutlets{}, errors.Join(err, mexp.Shutdown(ctx))
+	}
+	lexp, err := otlploghttp.New(ctx, otlploghttp.WithEndpoint("tap.invalid"), otlploghttp.WithInsecure(),
+		otlploghttp.WithHTTPClient(client), otlploghttp.WithCompression(otlploghttp.NoCompression))
+	if err != nil {
+		return tapOutlets{}, errors.Join(err, mexp.Shutdown(ctx), texp.Shutdown(ctx))
 	}
 	var opts []sdkmetric.PeriodicReaderOption
 	if interval > 0 {
 		opts = append(opts, sdkmetric.WithInterval(interval))
 	}
-	return sdkmetric.NewPeriodicReader(tapMetrics{mexp, t}, opts...), tapSpans{sdktrace.NewBatchSpanProcessor(texp), t}, nil
+	return tapOutlets{
+		metrics: sdkmetric.NewPeriodicReader(tapMetrics{mexp, t}, opts...),
+		spans:   tapSpans{sdktrace.NewBatchSpanProcessor(texp), t},
+		logs:    tapLogs{sdklog.NewBatchProcessor(lexp), t},
+	}, nil
 }
 
 // tapMetrics skips an export while no client reads the tap.
@@ -186,4 +202,21 @@ func (p tapSpans) OnEnd(s sdktrace.ReadOnlySpan) {
 	if p.tap.Connected() {
 		p.SpanProcessor.OnEnd(s)
 	}
+}
+
+// tapLogs reports itself disabled, and drops a record unbatched, while no client reads the tap.
+type tapLogs struct {
+	sdklog.Processor
+	tap *Tap
+}
+
+func (p tapLogs) Enabled(ctx context.Context, param sdklog.EnabledParameters) bool {
+	return p.tap.Connected() && p.Processor.Enabled(ctx, param)
+}
+
+func (p tapLogs) OnEmit(ctx context.Context, r *sdklog.Record) error {
+	if !p.tap.Connected() {
+		return nil
+	}
+	return p.Processor.OnEmit(ctx, r)
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"strings"
 )
 
 // TapPath is the path a Tap's Handler is served at, and the path Relay reads.
@@ -19,8 +20,22 @@ const TapContentType = "application/x-otlp-frames"
 const (
 	FrameMetrics   byte = 'm'
 	FrameTraces    byte = 't'
+	FrameLogs      byte = 'l'
 	FrameKeepalive byte = 'k'
 )
+
+// framePaths maps each data frame's kind to the OTLP/HTTP path its body is posted to.
+var framePaths = map[byte]string{FrameMetrics: "/v1/metrics", FrameTraces: "/v1/traces", FrameLogs: "/v1/logs"}
+
+// frameKind returns the kind of frame for an OTLP/HTTP path, and false for a path it doesn't carry.
+func frameKind(path string) (byte, bool) {
+	for k, p := range framePaths {
+		if strings.HasSuffix(path, p) {
+			return k, true
+		}
+	}
+	return 0, false
+}
 
 // maxFrame bounds one frame's body, so a broken stream can't ask ReadFrame for gigabytes.
 const maxFrame = 64 << 20

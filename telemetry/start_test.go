@@ -22,7 +22,7 @@ func started(t *testing.T, app string, out Outlets) *Providers {
 }
 
 // TestATapRelaysIntoACollector serves an app's tap on a listener of its own, relays it into a fake
-// OTLP receiver, and wants the app's metric and span there under the app's service name.
+// OTLP receiver, and wants the app's metric, span and log line there under the app's service name.
 func TestATapRelaysIntoACollector(t *testing.T) {
 	tap := NewTap()
 	p := started(t, "demo", Outlets{Tap: tap, TapInterval: time.Hour})
@@ -37,30 +37,30 @@ func TestATapRelaysIntoACollector(t *testing.T) {
 	for !tap.Connected() {
 		time.Sleep(time.Millisecond)
 	}
-	feed(t, p.Meter, p.Tracer)
+	feed(t, p)
 
-	var sawMetric, sawSpan bool
-	for !sawMetric || !sawSpan {
+	var all decoded
+	for !all.all() {
 		got := col.next(t)
-		m, s, svc := decode(t, got.kind, got.body)
-		sawMetric = sawMetric || m["test.requests"]
-		sawSpan = sawSpan || s["test.span"]
-		if !svc["demo"] || len(svc) != 1 {
-			t.Errorf("a %q body names services %v, want demo", got.kind, svc)
+		d := decode(t, got.kind, got.body)
+		if !d.services["demo"] || len(d.services) != 1 {
+			t.Errorf("a %q body names services %v, want demo", got.kind, d.services)
 		}
+		all.add(d)
 	}
 }
 
 // TestPushSendsWhereTheStandardVariablesSay points OTEL_EXPORTER_OTLP_ENDPOINT at a fake receiver
-// and wants both bodies there.
+// and wants the metric, the span and the log line there.
 func TestPushSendsWhereTheStandardVariablesSay(t *testing.T) {
 	col := newCollector(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", col.URL)
 	p := started(t, "demo", Outlets{Push: true})
-	feed(t, p.Meter, p.Tracer)
-	kinds := map[byte]bool{}
-	for len(kinds) < 2 {
-		kinds[col.next(t).kind] = true
+	feed(t, p)
+	var all decoded
+	for !all.all() {
+		got := col.next(t)
+		all.add(decode(t, got.kind, got.body))
 	}
 }
 
@@ -72,7 +72,7 @@ func TestTheEnvironmentNamesTheService(t *testing.T) {
 	tap := NewTap()
 	p := started(t, "demo", Outlets{Tap: tap, TapInterval: time.Hour})
 	r := openTap(t, tap)
-	feed(t, p.Meter, p.Tracer)
+	feed(t, p)
 	for {
 		kind, body, err := ReadFrame(r)
 		if err != nil {
@@ -99,5 +99,5 @@ func TestTheEnvironmentNamesTheService(t *testing.T) {
 // TestNoOutletsStillGivesProviders wants Start with no outlet to hand back providers an app can use.
 func TestNoOutletsStillGivesProviders(t *testing.T) {
 	p := started(t, "demo", Outlets{})
-	feed(t, p.Meter, p.Tracer)
+	feed(t, p)
 }

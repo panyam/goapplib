@@ -17,8 +17,8 @@ import (
 // than retry, since retrying won't change it.
 var ErrNotATap = errors.New("not a telemetry tap")
 
-// Relay reads the tap at server's TapPath, and posts each metrics or traces frame to the OTLP/HTTP
-// collector at to, as /v1/metrics or /v1/traces under it. When the stream ends it reconnects,
+// Relay reads the tap at server's TapPath, and posts each metrics, traces or logs frame to the
+// OTLP/HTTP collector at to, as /v1/metrics, /v1/traces or /v1/logs under it. When the stream ends it reconnects,
 // waiting a second, then twice as long after each failure, up to half a minute. It returns nil when
 // ctx ends, and an error wrapping ErrNotATap when server isn't a tap.
 //
@@ -74,13 +74,8 @@ func relayOnce(ctx context.Context, client *http.Client, tapURL, collector strin
 		if err != nil {
 			return err
 		}
-		var path string
-		switch kind {
-		case FrameMetrics:
-			path = "/v1/metrics"
-		case FrameTraces:
-			path = "/v1/traces"
-		default:
+		path, ok := framePaths[kind]
+		if !ok {
 			continue
 		}
 		post, err := http.NewRequestWithContext(ctx, http.MethodPost, collector+path, bytes.NewReader(body))
