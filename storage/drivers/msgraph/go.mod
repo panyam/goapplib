@@ -5,7 +5,7 @@ go 1.26.9
 toolchain go1.27.5
 
 require (
-	github.com/panyam/goapplib/storage v0.8.28
+	github.com/panyam/goapplib/storage v0.8.29
 	github.com/panyam/oneauth v0.4.1
 	golang.org/x/oauth2 v0.38.0
 )
