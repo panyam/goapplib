@@ -1,6 +1,6 @@
 ---
 title: "Telemetry"
-description: "Send an app's OpenTelemetry metrics, spans and logs to a collector, by OTLP push or through a tap a laptop relays, and prove they name nothing they must not."
+description: "Send an app's OpenTelemetry metrics, spans and logs to a collector, by OTLP push or through a tap a laptop relays, gather a deployment's pods in one hub, and prove they name nothing they must not."
 ---
 
 Picture an app running in a cluster, and you on a laptop with Grafana. The app can push its metrics, spans and logs to a collector in the cluster, if there is one. Your laptop's collector is out of the app's reach, though. So the app serves a tap, which streams its telemetry to whoever connects. On the laptop, `<app> telemetry tap` reads the stream and posts it into the local collector.
@@ -48,6 +48,42 @@ notes telemetry tap --server http://localhost:9464 --to http://localhost:4318
 ```
 
 It posts each frame to the collector, and reconnects when the app restarts. It waits a second before the first retry, then twice as long after each failure, up to half a minute. A frame the collector refuses is lost, and the stream goes on. A server that answers with anything other than a tap's stream stops it with `ErrNotATap`, since a retry wouldn't help. `Relay` does the same from Go.
+
+## One tap for a deployment
+
+A tap is per process. With an app running as five pods, tapping one pod shows a fifth of the traffic, and the whole deployment takes five port-forwards. So the pods push to a hub instead, and the hub serves one tap for all of them.
+
+The hub is `otelhub`, a binary in the telemetry module, shipped as the image `ghcr.io/panyam/goapplib-otelhub`. It runs an OTLP/HTTP receiver on 4318 and the tap on 9464. Each body a pod pushes goes, unchanged, to every tap client. With `--upstream`, it also goes to a collector such as a customer's Datadog agent. The hub passes on bytes each app's own telemetry already checked, so it checks no allowlist of its own. It takes OTLP protobuf, plain or gzipped, and answers JSON with 415. A pod gets 200 once the tap has its body, whether or not the upstream is up.
+
+An app's chart includes the hub from the `telemetry-hub` library chart:
+
+```yaml
+# Chart.yaml
+dependencies:
+  - name: telemetry-hub
+    version: 0.8.27
+    repository: oci://ghcr.io/panyam/charts
+```
+
+```yaml
+# templates/telemetry-hub.yaml
+{{`{{- if (.Values.telemetryHub | default dict).enabled }}`}}
+{{`{{ include "telemetry-hub.deployment" . }}`}}
+---
+{{`{{ include "telemetry-hub.service" . }}`}}
+{{`{{- end }}`}}
+```
+
+The app's pods set `OTEL_EXPORTER_OTLP_ENDPOINT` to `{{`{{ include "telemetry-hub.endpoint" . }}`}}`, and each sets its pod name in `OTEL_RESOURCE_ATTRIBUTES` (`k8s.pod.name=$(POD_NAME)`), so a dashboard can split by pod. `.Values.telemetryHub.upstream` names the upstream. An API key for it goes in a Secret, holding `k1=v1,k2=v2`, which `upstreamHeadersSecret.name` and `.key` point at. The chart's [README](https://github.com/panyam/goapplib/tree/main/telemetry/charts/telemetry-hub) lists every value.
+
+Then one port-forward shows every pod:
+
+```sh
+kubectl port-forward svc/<release>-telemetry 9464
+notes telemetry tap --server http://localhost:9464 --to http://localhost:4318
+```
+
+The hub runs one replica, since a second would split the pods' pushes across two taps.
 
 ## Proving what the telemetry holds
 
