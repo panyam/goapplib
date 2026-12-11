@@ -4,6 +4,9 @@
 //
 //	otelhub --listen :4318 --tap :9464 [--upstream http://collector:4318] [--upstream-header k=v]...
 //
+// OTELHUB_UPSTREAM_HEADERS adds headers too, as k1=v1,k2=v2, so an API key can come from a
+// Kubernetes Secret rather than the command line.
+//
 // The image is ghcr.io/panyam/goapplib-otelhub, and the telemetry-hub Helm chart runs it.
 package main
 
@@ -58,6 +61,13 @@ func run(ctx context.Context, args []string, log io.Writer, ready func(listen, t
 	fs.Var(up, "upstream-header", "a key=value header for each forwarded post; repeatable")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if env := os.Getenv("OTELHUB_UPSTREAM_HEADERS"); env != "" {
+		for _, kv := range strings.Split(env, ",") {
+			if err := up.Set(strings.TrimSpace(kv)); err != nil {
+				return fmt.Errorf("OTELHUB_UPSTREAM_HEADERS: %w", err)
+			}
+		}
 	}
 	if fs.NArg() > 0 {
 		return fmt.Errorf("unexpected arguments %q", fs.Args())

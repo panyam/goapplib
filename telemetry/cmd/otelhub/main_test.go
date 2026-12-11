@@ -16,6 +16,7 @@ import (
 // TestTheHubBinaryWiresItsFlags runs otelhub on spare ports with an upstream and a header, pushes
 // one body, and wants it on the tap and at the upstream with the header.
 func TestTheHubBinaryWiresItsFlags(t *testing.T) {
+	t.Setenv("OTELHUB_UPSTREAM_HEADERS", "X-Org=7, X-Team=a")
 	got := make(chan http.Header, 1)
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/metrics" {
@@ -64,8 +65,8 @@ func TestTheHubBinaryWiresItsFlags(t *testing.T) {
 			break
 		}
 	}
-	if h := <-got; h.Get("Dd-Api-Key") != "k" {
-		t.Errorf("the upstream got headers %v, want Dd-Api-Key", h)
+	if h := <-got; h.Get("Dd-Api-Key") != "k" || h.Get("X-Org") != "7" || h.Get("X-Team") != "a" {
+		t.Errorf("the upstream got headers %v, want Dd-Api-Key, X-Org and X-Team", h)
 	}
 	cancel()
 	if err := <-done; err != nil {
@@ -79,5 +80,12 @@ func TestTheHubBinaryWiresItsFlags(t *testing.T) {
 func TestTheHubBinaryRefusesABadHeader(t *testing.T) {
 	if err := run(context.Background(), []string{"--upstream-header", "nokey"}, io.Discard, nil); err == nil {
 		t.Error("run took --upstream-header nokey")
+	}
+}
+
+func TestTheHubBinaryRefusesABadEnvHeader(t *testing.T) {
+	t.Setenv("OTELHUB_UPSTREAM_HEADERS", "a=1,nokey")
+	if err := run(context.Background(), nil, io.Discard, nil); err == nil || !strings.Contains(err.Error(), "OTELHUB_UPSTREAM_HEADERS") {
+		t.Errorf("run returned %v, want an error naming OTELHUB_UPSTREAM_HEADERS", err)
 	}
 }
