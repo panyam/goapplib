@@ -1,5 +1,5 @@
 {{/* The image tag a release packages. A chart used from a checkout must set telemetryHub.image.tag. */}}
-{{- define "telemetry-hub.version" -}}v0.0.0{{- end -}}
+{{- define "telemetry-hub.version" -}}unreleased{{- end -}}
 
 {{- define "telemetry-hub.name" -}}
 {{- printf "%s-telemetry" .Release.Name | trunc 63 | trimSuffix "-" -}}
@@ -19,7 +19,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- $v := .Values.telemetryHub | default dict -}}
 {{- $image := $v.image | default dict -}}
 {{- $tag := $image.tag | default (include "telemetry-hub.version" .) -}}
-{{- if eq $tag "v0.0.0" -}}
+{{- if eq $tag "unreleased" -}}
 {{- fail "telemetryHub.image.tag: this telemetry-hub chart came from a checkout, so set the otelhub image's tag" -}}
 {{- end -}}
 apiVersion: apps/v1

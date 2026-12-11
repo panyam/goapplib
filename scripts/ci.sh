@@ -3,7 +3,7 @@
 # (panyam/ci-actions local-ci). Each job in .github/workflows/test.yml sets up tools and runs one
 # `make ci-<group>`. `make ci` runs every group, one after another.
 #
-#   scripts/ci.sh test                   the workflows check, make test, versions, READMEs, npm dry run
+#   scripts/ci.sh test                   the workflows check, make test, versions, READMEs, npm dry run, otelhub image and chart
 #   scripts/ci.sh exercise-wasmhost      and the other exercise-* groups: one browser exercise each
 #   scripts/ci.sh azurite                the azblob tests against its own Azurite on a free port
 #   scripts/ci.sh exercise-storage       the notes app over a folder mount and a fake GitHub
@@ -46,6 +46,7 @@ run_group() {
       step versions scripts/check-versions.sh
       step readmes scripts/check-readmes.mjs
       step npm-dry-run env DRY_RUN=1 scripts/npm-publish.sh
+      step otelhub scripts/otelhub-publish.sh check
       ;;
     azurite)
       local port; port=$(free_port)
