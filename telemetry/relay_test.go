@@ -12,7 +12,7 @@ import (
 )
 
 // collector is a fake OTLP/HTTP receiver. It keeps each body posted to /v1/metrics or
-// /v1/traces, by frame kind.
+// /v1/traces or /v1/logs, by frame kind.
 type collector struct {
 	*httptest.Server
 	bodies chan posted
@@ -34,6 +34,8 @@ func newCollector(t *testing.T) *collector {
 			kind = FrameMetrics
 		case "/v1/traces":
 			kind = FrameTraces
+		case "/v1/logs":
+			kind = FrameLogs
 		default:
 			http.NotFound(w, r)
 			return
@@ -75,11 +77,15 @@ func TestRelayPostsEachFrameToTheCollector(t *testing.T) {
 	tap.send(FrameMetrics, []byte("m1"))
 	tap.send(FrameKeepalive, nil)
 	tap.send(FrameTraces, []byte("t1"))
+	tap.send(FrameLogs, []byte("l1"))
 	if p := col.next(t); p.kind != FrameMetrics || string(p.body) != "m1" {
 		t.Errorf("first post %q %q, want m1 to /v1/metrics", p.kind, p.body)
 	}
 	if p := col.next(t); p.kind != FrameTraces || string(p.body) != "t1" {
 		t.Errorf("second post %q %q, want t1 to /v1/traces", p.kind, p.body)
+	}
+	if p := col.next(t); p.kind != FrameLogs || string(p.body) != "l1" {
+		t.Errorf("third post %q %q, want l1 to /v1/logs", p.kind, p.body)
 	}
 	cancel()
 	if err := <-done; err != nil {

@@ -4,49 +4,55 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
+	collogs "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	colmetrics "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	coltrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	"google.golang.org/protobuf/proto"
 
+	sdklog "go.opentelemetry.io/otel/sdk/log"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
 // tapped returns providers whose only outlet is tap, so a test can flush them.
-func tapped(t *testing.T, tap *Tap) (*sdkmetric.MeterProvider, *sdktrace.TracerProvider) {
+func tapped(t *testing.T, tap *Tap) *Providers {
 	t.Helper()
-	reader, spans, err := tap.outlets(context.Background(), time.Hour)
+	o, err := tap.outlets(context.Background(), time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
-	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans))
-	t.Cleanup(func() { _ = tp.Shutdown(context.Background()); _ = mp.Shutdown(context.Background()) })
-	return mp, tp
+	p := &Providers{
+		Meter:  sdkmetric.NewMeterProvider(sdkmetric.WithReader(o.metrics)),
+		Tracer: sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(o.spans)),
+		Logger: sdklog.NewLoggerProvider(sdklog.WithProcessor(o.logs)),
+	}
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	return p
 }
 
-// feed adds one to the counter test.requests, ends one span test.span, and flushes both
-// providers.
-func feed(t *testing.T, mp *sdkmetric.MeterProvider, tp *sdktrace.TracerProvider) {
+// feed adds one to the counter test.requests, ends one span test.span with the log line
+// "test.log" inside it, and flushes every provider.
+func feed(t *testing.T, p *Providers) {
 	t.Helper()
 	ctx := context.Background()
-	c, err := mp.Meter("test").Int64Counter("test.requests")
+	c, err := p.Meter.Meter("test").Int64Counter("test.requests")
 	if err != nil {
 		t.Fatal(err)
 	}
 	c.Add(ctx, 1)
-	_, span := tp.Tracer("test").Start(ctx, "test.span")
+	ctx, span := p.Tracer.Tracer("test").Start(ctx, "test.span")
+	slog.New(p.Slog("test")).InfoContext(ctx, "test.log", "kind", "parse")
 	span.End()
-	if err := tp.ForceFlush(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := mp.ForceFlush(ctx); err != nil {
-		t.Fatal(err)
+	for _, flush := range []func(context.Context) error{p.Tracer.ForceFlush, p.Logger.ForceFlush, p.Meter.ForceFlush} {
+		if err := flush(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -71,32 +77,49 @@ func openTap(t *testing.T, tap *Tap) *bufio.Reader {
 	return bufio.NewReader(resp.Body)
 }
 
-// names reads frames until it has seen a metric named metric and a span named span, and fails
-// the test on a read error. It returns the service.name each frame's resource carried.
-func names(t *testing.T, r *bufio.Reader, metric, span string) (services map[string]bool) {
+// fed reads frames until it has seen everything feed sends: the metric, the span, and the log
+// line. It fails the test on a read error, and on a log line without the span's trace id.
+func fed(t *testing.T, r *bufio.Reader) {
 	t.Helper()
-	services = map[string]bool{}
-	var sawMetric, sawSpan bool
-	for !sawMetric || !sawSpan {
+	var got decoded
+	for !got.all() {
 		kind, body, err := ReadFrame(r)
 		if err != nil {
 			t.Fatalf("reading the tap: %v", err)
 		}
-		m, s, svc := decode(t, kind, body)
-		sawMetric = sawMetric || m[metric]
-		sawSpan = sawSpan || s[span]
-		for k := range svc {
-			services[k] = true
-		}
+		got.add(decode(t, kind, body))
 	}
-	return services
 }
 
-// decode reads an OTLP body of a frame's kind, and returns the metric names, span names and
-// service.name values in it.
-func decode(t *testing.T, kind byte, body []byte) (metrics, spans, services map[string]bool) {
+// decoded is what OTLP bodies held: metric names, span names, log bodies, and service.name
+// values.
+type decoded struct {
+	metrics, spans, logs, services map[string]bool
+	// logInSpan is set once a log body test.log carried a trace id.
+	logInSpan bool
+}
+
+func (d *decoded) add(o decoded) {
+	for _, pair := range [][2]*map[string]bool{{&d.metrics, &o.metrics}, {&d.spans, &o.spans}, {&d.logs, &o.logs}, {&d.services, &o.services}} {
+		if *pair[0] == nil {
+			*pair[0] = map[string]bool{}
+		}
+		for k := range *pair[1] {
+			(*pair[0])[k] = true
+		}
+	}
+	d.logInSpan = d.logInSpan || o.logInSpan
+}
+
+func (d decoded) all() bool {
+	return d.metrics["test.requests"] && d.spans["test.span"] && d.logs["test.log"] && d.logInSpan
+}
+
+// decode reads an OTLP body of a frame's kind.
+func decode(t *testing.T, kind byte, body []byte) decoded {
 	t.Helper()
-	metrics, spans, services = map[string]bool{}, map[string]bool{}, map[string]bool{}
+	metrics, spans, logs, services := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	var logInSpan bool
 	switch kind {
 	case FrameMetrics:
 		m := &colmetrics.ExportMetricsServiceRequest{}
@@ -132,33 +155,56 @@ func decode(t *testing.T, kind byte, body []byte) (metrics, spans, services map[
 				}
 			}
 		}
+	case FrameLogs:
+		m := &collogs.ExportLogsServiceRequest{}
+		if err := proto.Unmarshal(body, m); err != nil {
+			t.Fatal(err)
+		}
+		for _, rl := range m.GetResourceLogs() {
+			for _, a := range rl.GetResource().GetAttributes() {
+				if a.GetKey() == "service.name" {
+					services[a.GetValue().GetStringValue()] = true
+				}
+			}
+			for _, sl := range rl.GetScopeLogs() {
+				for _, l := range sl.GetLogRecords() {
+					b := l.GetBody().GetStringValue()
+					logs[b] = true
+					logInSpan = logInSpan || (b == "test.log" && len(l.GetTraceId()) == 16)
+				}
+			}
+		}
 	}
-	return metrics, spans, services
+	return decoded{metrics, spans, logs, services, logInSpan}
 }
 
-// TestATappedAppStreamsItsMetricsAndSpans connects a client to the tap and wants a metrics frame
-// and a traces frame, each decoding as the OTLP body a collector would get.
-func TestATappedAppStreamsItsMetricsAndSpans(t *testing.T) {
+// TestATappedAppStreamsItsMetricsSpansAndLogs connects a client to the tap and wants a metrics,
+// a traces and a logs frame, each decoding as the OTLP body a collector would get.
+func TestATappedAppStreamsItsMetricsSpansAndLogs(t *testing.T) {
 	tap := NewTap()
-	mp, tp := tapped(t, tap)
+	p := tapped(t, tap)
 	r := openTap(t, tap)
-	feed(t, mp, tp)
-	names(t, r, "test.requests", "test.span")
+	feed(t, p)
+	fed(t, r)
 }
 
-// TestAnUntappedAppEncodesNothing holds a tap with no client to encoding no metric export and no
-// span batch. The control connects a client and wants both bodies encoded.
+// TestAnUntappedAppEncodesNothing holds a tap with no client to encoding no metric export, span
+// batch or log batch, and to a logger that reports itself disabled. The control connects a client
+// and wants all three bodies encoded.
 func TestAnUntappedAppEncodesNothing(t *testing.T) {
 	tap := NewTap()
-	mp, tp := tapped(t, tap)
-	feed(t, mp, tp)
+	p := tapped(t, tap)
+	feed(t, p)
 	if n := tap.posts.Load(); n != 0 {
 		t.Fatalf("with no client the tap's exporters posted %d bodies, want 0", n)
 	}
+	if slog.New(p.Slog("test")).Enabled(context.Background(), slog.LevelError) {
+		t.Error("with no client a logger reports itself enabled")
+	}
 	openTap(t, tap)
-	feed(t, mp, tp)
-	if n := tap.posts.Load(); n < 2 {
-		t.Errorf("control: with a client the exporters posted %d bodies, want a metrics one and a traces one", n)
+	feed(t, p)
+	if n := tap.posts.Load(); n < 3 {
+		t.Errorf("control: with a client the exporters posted %d bodies, want a metrics, a traces and a logs one", n)
 	}
 }
 
