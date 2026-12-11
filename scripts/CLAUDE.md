@@ -2,7 +2,7 @@
 
 goapplib, its nested Go modules, `@panyam/tsappkit`, `@panyam/tsappkit-solid` and `@panyam/tsappkit-dock` share the version in `VERSION`. A PR that bumps one bumps all of them, and the release tag is that version. `check-versions.sh` checks it in CI, and `publish.yml` runs it with the tag before publishing anything. It also fails when a nested module requires another of this repo's modules at a version other than `VERSION`.
 
-`go-modules.sh` lists the nested Go modules: every `go.mod` below the root except `docsite/`. `storage` and `storage/backends/{gorm,gae}` are on it, and a new module joins it without any script edit.
+`go-modules.sh` lists the nested Go modules: every `go.mod` below the root except `docsite/`. `storage` and `storage/backends/{gorm,gae}` are on it, and a new module joins it without any script edit. A new module also needs a line in a `.dagbump.yaml` unit, since `make tag-next` tags only those, and `check-versions.sh` fails until it has one (telemetry shipped untagged in v0.8.28).
 
 ## Cutting a release
 

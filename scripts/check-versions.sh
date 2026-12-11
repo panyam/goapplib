@@ -35,6 +35,23 @@ for m in $("$root/scripts/go-modules.sh"); do
     fi
   done <<< "$reqs"
 done
+# make tag-next tags the modules .dagbump.yaml lists, so a nested module missing from it ships
+# untagged (telemetry in v0.8.28).
+untagged=$("$root/scripts/go-modules.sh" | python3 -I -c '
+import fnmatch, re, sys
+globs = []
+for line in open(sys.argv[1]):
+    m = re.match(r"\s*-?\s*modules:\s*\[(.*)\]", line)
+    if m:
+        globs += [g.strip() for g in m.group(1).split(",")]
+for mod in sys.stdin.read().split():
+    if not any(fnmatch.fnmatchcase(mod, g) for g in globs):
+        print(mod)
+' "$root/.dagbump.yaml")
+if [ -n "$untagged" ]; then
+  echo "no .dagbump.yaml unit lists $(echo $untagged | tr ' ' ','), so a release won't tag it" >&2
+  bad=1
+fi
 if [ $# -gt 0 ] && [ "${1#v}" != "$want" ]; then
   echo "tag $1 doesn't match VERSION's $want" >&2
   bad=1
