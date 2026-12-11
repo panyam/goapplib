@@ -4,7 +4,7 @@ The telemetry module, `github.com/panyam/goapplib/telemetry`: OpenTelemetry metr
 
 ## Layout
 
-- The root package has `Start`, `Tap`, `Relay`, `Serve` and `Hub`. `telemetrycli` is the `<app> telemetry tap` cobra command. `telemetrytest.Walk` checks an app's exports against its allowlist.
+- The root package has `Start`, `Tap`, `Relay`, `Serve` and `Hub`. `telemetrycli` is the `<app> telemetry tap` cobra command. `FilterSlog` sends a log record whole to a local handler and only what an `Allow` passes to OpenTelemetry. `telemetrytest.Walk` checks an app's exports against the same `Allow`.
 - `cmd/otelhub` is the hub binary, shipped as `ghcr.io/panyam/goapplib-otelhub`. `charts/telemetry-hub` is a Helm library chart for an app's chart, and `charts/charts_test.go` renders it with `helm template` (skips without helm).
 - `lgtm/` holds the `lgtm` script and `lgtm.mk`. `make exercise-lgtm` runs them against a real `grafana/otel-lgtm`.
 
@@ -15,3 +15,4 @@ The telemetry module, `github.com/panyam/goapplib/telemetry`: OpenTelemetry metr
 - A test that cancels the tap command waits for its "tapping" line, not for `Tap.Connected`, which comes first (#343's flaky CI).
 - The chart's image tag in a checkout is `unreleased`. `scripts/otelhub-publish.sh` stamps only the `telemetry-hub.version` define, since stamping every match also rewrote the chart's guard.
 - The module cache drops the executable bit, so `lgtm.mk` runs the script with `sh`. Grafana adds a copy of a dashboard with no uid on each load, so `lgtm` gives it `<app>-<file>`.
+- `FilterSlog` filters after otelslog converts a record, in a wrapping `log.LoggerProvider`, so it agrees with `Walk`. Filtering slog values directly would have to copy otelslog's handling of groups, `Any` values and errors, which it promotes to the record's `Err` and the SDK exports as `exception.type` too (#348).

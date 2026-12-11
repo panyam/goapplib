@@ -11,19 +11,12 @@ import (
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+
+	"github.com/panyam/goapplib/telemetry"
 )
 
-// Allow says what an app's telemetry may carry.
-type Allow struct {
-	// Keys are the attribute keys allowed on a metric point, a span, an event or a log record, and
-	// in a log body that is a map.
-	Keys []attribute.Key
-	// Value reports whether a string may appear as a string attribute's value, a span's name, an
-	// event's name, a span's status description, a log record's event name, or a
-	// string anywhere in a log record's body. Every such string goes through it. Metric names, severities and
-	// numeric values do not.
-	Value func(string) bool
-}
+// Allow is telemetry.Allow, kept here so code written against v0.8.29 still compiles.
+type Allow = telemetry.Allow
 
 // Exported is what an app's telemetry produced in a test.
 type Exported struct {
