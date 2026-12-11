@@ -36,7 +36,7 @@ func (h headers) Set(s string) error {
 // nil. It returns flag.ErrHelp for -h, nil when ctx ends cleanly, and otherwise the error that
 // stopped it. The otelhub binary and `<app> telemetry hub` both run it.
 func RunHub(ctx context.Context, args []string, log io.Writer, ready func(listen, tap string)) error {
-	fs := flag.NewFlagSet("otelhub", flag.ContinueOnError)
+	fs := flag.NewFlagSet("hub", flag.ContinueOnError)
 	fs.SetOutput(log)
 	listen := fs.String("listen", ":4318", "where pods push OTLP/HTTP")
 	tapAddr := fs.String("tap", ":9464", "where the tap is served, for <app> telemetry tap")
