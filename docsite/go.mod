@@ -47,7 +47,7 @@ require (
 )
 
 require (
-	github.com/panyam/goapplib v0.8.27
+	github.com/panyam/goapplib v0.8.28
 	github.com/panyam/goapplib/storage v0.8.0
 	github.com/panyam/templar v0.1.7
 	google.golang.org/protobuf v1.36.11
