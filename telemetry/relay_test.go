@@ -19,8 +19,10 @@ type collector struct {
 }
 
 type posted struct {
-	kind byte
-	body []byte
+	kind     byte
+	body     []byte
+	encoding string
+	header   http.Header
 }
 
 func newCollector(t *testing.T) *collector {
@@ -38,7 +40,7 @@ func newCollector(t *testing.T) *collector {
 			http.NotFound(w, r)
 			return
 		}
-		c.bodies <- posted{kind, body}
+		c.bodies <- posted{kind, body, r.Header.Get("Content-Encoding"), r.Header.Clone()}
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(c.Close)
