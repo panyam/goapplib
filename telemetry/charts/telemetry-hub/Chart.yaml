@@ -1,0 +1,6 @@
+apiVersion: v2
+name: telemetry-hub
+description: The goapplib telemetry hub's Deployment and Service, for an app's chart to include.
+type: library
+# The release sets the version and the image tag when it packages the chart.
+version: 0.0.0
