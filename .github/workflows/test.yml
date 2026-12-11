@@ -211,3 +211,20 @@ jobs:
 
       - name: Run the exercise
         run: make ci-exercise-lgtm
+
+  exercise-hub-kind:
+    if: vars.CI_MODE != 'local' || github.event.pull_request.head.repo.fork
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: telemetry/go.mod
+
+      - uses: helm/kind-action@v1
+        with:
+          install_only: true
+
+      - name: Run the exercise
+        run: make ci-exercise-hub-kind
