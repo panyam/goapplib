@@ -1,0 +1,75 @@
+---
+title: "Telemetry"
+description: "Send an app's OpenTelemetry metrics, spans and logs to a collector, by OTLP push or through a tap a laptop relays, and prove they name nothing they must not."
+---
+
+Picture an app running in a cluster, and you on a laptop with Grafana. The app can push its metrics, spans and logs to a collector in the cluster, if there is one. Your laptop's collector is out of the app's reach, though. So the app serves a tap, which streams its telemetry to whoever connects. On the laptop, `<app> telemetry tap` reads the stream and posts it into the local collector.
+
+`github.com/panyam/goapplib/telemetry` is a Go module of its own in goapplib's repo, tagged `telemetry/vX.Y.Z`. It knows no app. Each app makes its own instruments, and decides what its spans and log lines record.
+
+## Start
+
+`Start` makes a meter provider, a tracer provider and a logger provider. Their resource names the app and its version. `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` go on top, so an operator's name wins.
+
+```go
+tap := telemetry.NewTap()
+p, err := telemetry.Start(ctx, "notes", version, telemetry.Outlets{
+    Push: pushFlag, // OTLP/HTTP to where OTEL_EXPORTER_OTLP_ENDPOINT says
+    Tap:  tap,      // streamed to tap clients; nil for none
+})
+if err != nil {
+    return err
+}
+defer p.Shutdown(context.Background())
+requests, _ := p.Meter.Meter("notes").Int64Counter("notes.requests")
+log := slog.New(p.Slog("notes"))
+log.InfoContext(ctx, "note saved", "kind", "markdown")
+```
+
+`Providers.Slog` returns a `slog.Handler` for the logger provider, so an app keeps logging with `log/slog`. A line logged with a context inside a span carries that span's trace and span ids, and Grafana links the log line to its trace.
+
+`Push` reads the standard variables: `OTEL_EXPORTER_OTLP_ENDPOINT` or its `_METRICS_`, `_TRACES_` and `_LOGS_` forms, with their headers, protocol and timeout. `OTEL_TRACES_SAMPLER` picks which spans are kept. `OTEL_METRIC_EXPORT_INTERVAL` sets how often metrics go. Metrics go to a tap once a minute unless `Outlets.TapInterval` says otherwise.
+
+## The tap
+
+`Serve(ctx, addr, tap)` serves the tap at `/otel/tap` on a listener of its own, away from the app's API mux. An app usually binds it from a `--telemetry :9464` flag. On a pod, `kubectl port-forward pod/<name> 9464` reaches it.
+
+A tap with no client does no work. Its metric exporter skips each export, and its span processor drops each span before batching it. Its log processor reports itself disabled, so slog doesn't even build the record. A client that falls 64 frames behind loses frames rather than growing a buffer, and `Tap.Dropped` counts them. A quiet stream gets a keepalive every 15 seconds, so a port-forward doesn't close it as idle.
+
+The stream's Content-Type is `application/x-otlp-frames`. It's a run of frames, each a kind byte (`m` for metrics, `t` for traces, `l` for logs, `k` for a keepalive), a four-byte big-endian length, and that many bytes. A metrics, traces or logs frame holds the protobuf body an OTLP/HTTP exporter would post to `/v1/metrics`, `/v1/traces` or `/v1/logs`. The OpenTelemetry exporters encode it themselves, and a relay posts it on unchanged. `WriteFrame` and `ReadFrame` read and write the frames.
+
+## The relay
+
+An app mounts `telemetrycli.Command("notes")` on its root command and gets `notes telemetry tap`:
+
+```sh
+docker run -p 3000:3000 -p 4318:4318 grafana/otel-lgtm
+notes telemetry tap --server http://localhost:9464 --to http://localhost:4318
+```
+
+It posts each frame to the collector, and reconnects when the app restarts. It waits a second before the first retry, then twice as long after each failure, up to half a minute. A frame the collector refuses is lost, and the stream goes on. A server that answers with anything other than a tap's stream stops it with `ErrNotATap`, since a retry wouldn't help. `Relay` does the same from Go.
+
+## Proving what the telemetry holds
+
+A span's attribute or a log line can leak what an app must never export, such as a user's file name or a customer's data. `telemetrytest.Walk` reads every metric point, span, event, status description and log record. It checks each attribute key against a list, and each string against a predicate, including every string inside a log body or a map value. A log line's error reaches it as the `exception.message` attribute.
+
+```go
+reader := sdkmetric.NewManualReader()
+spans := tracetest.NewSpanRecorder()
+logs := &telemetrytest.LogRecorder{}
+// ... run the app's instruments and logging against providers over reader, spans and logs ...
+var rm metricdata.ResourceMetrics
+_ = reader.Collect(ctx, &rm)
+w := telemetrytest.Walk(telemetrytest.Exported{Metrics: rm, Spans: spans.Ended(), Logs: logs.Records()}, telemetrytest.Allow{
+    Keys:  []attribute.Key{"notes.kind", "rpc.method"},
+    Value: func(v string) bool { return fixedWords[v] },
+})
+if w.Points < 5 || w.Spans < 1 || w.Logs < 1 {
+    t.Fatalf("walked %d points, %d spans and %d logs", w.Points, w.Spans, w.Logs)
+}
+for _, p := range w.Problems {
+    t.Error(p)
+}
+```
+
+Check the counts too. A walk over nothing finds no problems.
