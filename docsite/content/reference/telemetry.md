@@ -87,6 +87,22 @@ notes telemetry tap --server http://localhost:9464 --to http://localhost:4318
 
 The hub runs one replica, since a second would split the pods' pushes across two taps.
 
+## Logs with free text
+
+An app's own log lines often carry what it must never export, such as a user's file name in an error. `Providers.Slog` sends every field of every record, so an app can only send a line it has checked by hand. `FilterSlog` sends each record whole to a local handler, and a filtered copy to OpenTelemetry:
+
+```go
+allow := telemetry.Allow{
+    Keys:  []attribute.Key{"kind", "rpc.method", "exception.message"},
+    Value: func(v string) bool { return fixedWords[v] },
+}
+log := slog.New(telemetry.FilterSlog(slog.NewTextHandler(os.Stderr, nil), p.Logger, "notes", allow,
+    telemetry.FilterOptions{Placeholder: "redacted"}))
+log.Error("opened /home/u/board.kicad_pcb", "path", "/home/u/board.kicad_pcb", "kind", "parse")
+```
+
+Stderr gets that line whole. OpenTelemetry gets the message `redacted` and `kind=parse`, and `path` is dropped, since `path` isn't listed. An attribute goes only when its key is listed, or its group's outermost name is, and every string in it passes `Value`. With an empty `Placeholder`, a record whose message fails doesn't go at all. A logged error goes as `exception.message`, under the same two checks, and its type is never sent. The filter reads each record after it is converted to OpenTelemetry's form, so it keeps exactly what `Walk` below accepts with the same `Allow`.
+
 ## Proving what the telemetry holds
 
 A span's attribute or a log line can leak what an app must never export, such as a user's file name or a customer's data. `telemetrytest.Walk` reads every metric point, span, event, status description and log record. It checks each attribute key against a list, and each string against a predicate, including every string inside a log body or a map value. A log line's error reaches it as the `exception.message` attribute.
