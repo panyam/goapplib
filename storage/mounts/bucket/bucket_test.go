@@ -293,3 +293,39 @@ func TestASnapshotMountReadsAFolderAStoreKeepsAsAnEmptyObject(t *testing.T) {
 		})
 	}
 }
+
+// A snapshot an older build prepared with views has a blob for the folder's empty object in its
+// manifest. Its view still builds, with the folder where that blob would go.
+func TestAnOlderSnapshotsFolderObjectBlobStaysOutOfItsView(t *testing.T) {
+	ctx := context.Background()
+	d, _, store := newDriver(t, false, map[string]string{"drafts": "", "drafts/A.draft.json": `{"mpn": "A"}`}, bucket.WithViews(t.TempDir()))
+	m := mounts.Mount{Name: "jetson", Kind: mounts.KindS3, Source: "s3://designs/boards/jetson", Mode: mounts.ModeSnapshot}
+	v, err := d.Resolve(ctx, m.Source, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Version = v
+	if m, err = d.Prepare(ctx, m, nil); err != nil {
+		t.Fatal(err)
+	}
+	man, err := blobs.GetManifest(ctx, store, blobs.Hash(m.Manifest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty, err := store.Put(ctx, strings.NewReader(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := blobs.PutManifest(ctx, store, append(man, blobs.ManifestEntry{Path: "files/drafts", Hash: empty}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Manifest = string(h)
+	hp, err := d.HostPath(m, "drafts/A.draft.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(hp); err != nil || string(got) != `{"mpn": "A"}` {
+		t.Errorf("the host file read %q, %v", got, err)
+	}
+}

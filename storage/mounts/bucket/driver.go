@@ -387,17 +387,24 @@ func (d *Driver) pinned(ctx context.Context, m mounts.Mount) (l listing, files m
 	if err != nil {
 		return l, nil, err
 	}
-	listed := 0
+	listed := map[string]bool{}
 	for _, o := range l.Objects {
 		if p := src.relPath(o.Key); p != "" {
-			listed++
+			listed[p] = true
 			if _, ok := files[p]; !ok && len(files) > 0 {
 				return l, nil, fmt.Errorf("%w: snapshot mount %q's manifest has no blob for %s", mounts.ErrInvalidArgument, m.Name, p)
 			}
 		}
 	}
-	if len(files) == 0 && listed > 0 {
+	if len(files) == 0 && len(listed) > 0 {
 		return l, nil, nil
+	}
+	// A snapshot an older build prepared holds a blob for a folder's empty object, which the
+	// listing now leaves out (see dropFolderObjects).
+	for p := range files {
+		if !listed[p] {
+			delete(files, p)
+		}
 	}
 	return l, files, nil
 }
