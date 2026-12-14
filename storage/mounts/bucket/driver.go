@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -453,7 +454,8 @@ func (d *Driver) open(ctx context.Context, source string, creds mounts.Credentia
 
 var errNoBlobs = errors.New("this bucket driver has no blob store for snapshot listings")
 
-// listing reads the listing stored under version.
+// listing reads the listing stored under version, without the empty objects that are folders (see
+// dropFolderObjects).
 func (d *Driver) listing(ctx context.Context, version string) (listing, error) {
 	if d.blobs == nil {
 		return listing{}, fmt.Errorf("%w: %s", mounts.ErrInvalidArgument, errNoBlobs)
@@ -471,7 +473,32 @@ func (d *Driver) listing(ctx context.Context, version string) (listing, error) {
 	if err := json.NewDecoder(rc).Decode(&l); err != nil {
 		return listing{}, fmt.Errorf("%w: version %s isn't a bucket listing: %v", mounts.ErrInvalidArgument, version, err)
 	}
+	src, err := ParseSource(d.scheme, l.Source)
+	if err != nil {
+		return listing{}, err
+	}
+	l.Objects = dropFolderObjects(src, l.Objects)
 	return l, nil
+}
+
+// dropFolderObjects returns objs without the empty objects whose path in src is also a folder. A
+// store such as SeaweedFS keeps a folder as an empty object at the folder's own key, so a listing
+// holds both "drafts" and "drafts/A.draft.json". An empty object with nothing under it stays.
+func dropFolderObjects(src Source, objs []Object) []Object {
+	dirs := map[string]bool{}
+	for _, o := range objs {
+		for p := path.Dir(src.relPath(o.Key)); p != "."; p = path.Dir(p) {
+			dirs[p] = true
+		}
+	}
+	out := objs[:0:0]
+	for _, o := range objs {
+		if o.Size == 0 && dirs[src.relPath(o.Key)] {
+			continue
+		}
+		out = append(out, o)
+	}
+	return out
 }
 
 var (

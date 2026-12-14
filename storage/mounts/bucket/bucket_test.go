@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -224,5 +226,70 @@ func TestAnEmptyRootResolvesAndAnEmptyPrefixUnderItDoesNot(t *testing.T) {
 		if err := d.Check(ctx, missing, nil); !errors.Is(err, mounts.ErrNotFound) {
 			t.Errorf("Check(%s) = %v; want ErrNotFound", missing, err)
 		}
+	}
+}
+
+// The snapshot side of TestALiveMountReadsAFolderAStoreKeepsAsAnEmptyObject. A snapshot reads its
+// pinned listing, which keeps the folder's empty object, so the mount, ListAt and a view all skip
+// it, whether the files stay in the bucket or Prepare fetched them.
+func TestASnapshotMountReadsAFolderAStoreKeepsAsAnEmptyObject(t *testing.T) {
+	files := map[string]string{"corpus.index.json": `{"generation": 2}`, "drafts": "", "drafts/A.draft.json": `{"mpn": "A"}`, "empty.txt": ""}
+	for name, opts := range map[string][]bucket.Option{"in the bucket": nil, "fetched": {bucket.WithViews(t.TempDir())}} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			d, _, _ := newDriver(t, false, files, opts...)
+			m := mounts.Mount{Name: "jetson", Kind: mounts.KindS3, Source: "s3://designs/boards/jetson", Mode: mounts.ModeSnapshot}
+			v, err := d.Resolve(ctx, m.Source, "", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.Version = v
+			if m, err = d.Prepare(ctx, m, nil); err != nil {
+				t.Fatal(err)
+			}
+			fsys, err := d.Open(ctx, m, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ents, err := fs.ReadDir(fsys, "drafts")
+			if err != nil || len(ents) != 1 || ents[0].Name() != "A.draft.json" {
+				t.Errorf("ReadDir(drafts) = %v, %v; want A.draft.json", ents, err)
+			}
+			root, err := fs.ReadDir(fsys, ".")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var names []string
+			for _, e := range root {
+				names = append(names, fmt.Sprintf("%s:%v", e.Name(), e.IsDir()))
+			}
+			if want := []string{"corpus.index.json:false", "drafts:true", "empty.txt:false"}; !slices.Equal(names, want) {
+				t.Errorf("ReadDir(.) = %v; want %v, drafts once and as a folder", names, want)
+			}
+			if b, err := fs.ReadFile(fsys, "empty.txt"); err != nil || len(b) != 0 {
+				t.Errorf("ReadFile(empty.txt) = %q, %v; want an empty file", b, err)
+			}
+			listed, err := d.ListAt(ctx, m, nil, m.Version, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var paths []string
+			for _, f := range listed {
+				paths = append(paths, f.Path)
+			}
+			if want := []string{"corpus.index.json", "drafts/A.draft.json", "empty.txt"}; !slices.Equal(paths, want) {
+				t.Errorf("ListAt = %v; want %v", paths, want)
+			}
+			if opts == nil {
+				return
+			}
+			hp, err := d.HostPath(m, "drafts/A.draft.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := os.ReadFile(hp); err != nil || string(got) != files["drafts/A.draft.json"] {
+				t.Errorf("the host file read %q, %v", got, err)
+			}
+		})
 	}
 }
