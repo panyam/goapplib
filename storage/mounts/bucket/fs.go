@@ -90,6 +90,15 @@ func (l liveFS) Open(name string) (fs.File, error) {
 	if name != "." {
 		rc, size, err := l.b.Get(l.ctx, l.src.keyPrefix()+name, nil)
 		if err == nil {
+			// A store such as SeaweedFS keeps a folder as an empty object at the folder's own key, and
+			// answers a GET for it, where S3 answers not found. An empty object with keys under it is
+			// that folder.
+			if size == 0 {
+				if ents, lerr := l.readDir(name); lerr == nil && len(ents) > 0 {
+					_ = rc.Close()
+					return &dir{info: info{name: path.Base(name), dir: true}, ents: ents}, nil
+				}
+			}
 			return &file{info: info{name: path.Base(name), size: size}, rc: rc}, nil
 		}
 		if !errors.Is(err, mounts.ErrNotFound) {
@@ -117,14 +126,21 @@ func (l liveFS) readDir(name string) ([]fs.DirEntry, error) {
 		return nil, err
 	}
 	var ents []fs.DirEntry
-	for _, o := range files {
-		if p := l.src.relPath(o.Key); p != "" && !strings.Contains(strings.TrimPrefix(o.Key, d), "/") {
-			ents = append(ents, info{name: path.Base(p), size: o.Size})
-		}
-	}
+	isFolder := map[string]bool{}
 	for _, f := range folders {
 		if f != "" && f != "." && f != ".." && !strings.ContainsAny(f, `/\`) {
+			isFolder[f] = true
 			ents = append(ents, info{name: f, dir: true})
+		}
+	}
+	for _, o := range files {
+		if p := l.src.relPath(o.Key); p != "" && !strings.Contains(strings.TrimPrefix(o.Key, d), "/") {
+			// An empty object that names a folder is the folder's own marker (see Open), so the
+			// folder is listed once.
+			if o.Size == 0 && isFolder[path.Base(p)] {
+				continue
+			}
+			ents = append(ents, info{name: path.Base(p), size: o.Size})
 		}
 	}
 	sort.Slice(ents, func(i, j int) bool { return ents[i].Name() < ents[j].Name() })
