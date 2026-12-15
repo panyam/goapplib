@@ -59,8 +59,8 @@ function make(over: Partial<DockOptions> = {}): Dock {
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
-const items = (d: Document = document) => [...d.querySelectorAll<HTMLButtonElement>(".dock-menu .dock-menu-item")].map((b) => b.textContent);
-const pick = (label: string, d: Document = document) => [...d.querySelectorAll<HTMLButtonElement>(".dock-menu .dock-menu-item")].find((b) => b.textContent === label)!.click();
+const items = (d: Document = document) => [...d.querySelectorAll<HTMLButtonElement>(".dock-menu .dock-menu-item")].map((b) => b.getAttribute("aria-label"));
+const pick = (label: string, d: Document = document) => [...d.querySelectorAll<HTMLButtonElement>(".dock-menu .dock-menu-item")].find((b) => b.getAttribute("aria-label") === label)!.click();
 const menuOf = (dock: Dock, id: string) => {
   dock.show(id);
   dock.api.getPanel(id)!.group.element.querySelector<HTMLButtonElement>(".dock-move-btn")!.click();

@@ -256,7 +256,58 @@ export interface Dock {
 
 // The Panels menu's pop out button would otherwise be a browser-default button in a menu the app
 // styled. :where() gives these rules no specificity, so any rule of the app's wins.
-const DEFAULT_CSS = ":where(.dock-panels-popout) { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 0 .6em; }";
+// The ⋯ menu gets its rows and icon buttons the same way. Its colours come from Canvas and
+// CanvasText, which follow the page's color-scheme, so an app restyles only to match its palette.
+const DEFAULT_CSS = [
+  ":where(.dock-panels-popout) { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 0 .6em; }",
+  ":where(.dock-menu) { display: flex; flex-direction: column; gap: 2px; padding: 4px; box-sizing: border-box; background: Canvas; color: CanvasText; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, .18); font: 13px system-ui, sans-serif; }",
+  ":where(.dock-menu-row) { display: flex; flex-wrap: wrap; gap: 2px; }",
+  ":where(.dock-menu-row + .dock-menu-row) { border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); padding-top: 2px; }",
+  ":where(.dock-menu-item) { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 28px; height: 28px; padding: 0 6px; box-sizing: border-box; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }",
+  ":where(.dock-menu-item:hover, .dock-menu-item:focus-visible) { background: color-mix(in srgb, currentColor 14%, transparent); outline: none; }",
+  ":where(.dock-menu-item svg) { width: 16px; height: 16px; flex: none; }",
+].join("\n");
+
+/** What the ⋯ menu draws on a button: an action's icon, or the edge a drawer is on. */
+type MenuIcon = "dock" | "float" | "popout" | "close" | DrawerEdge;
+
+/**
+ * One ⋯ menu button. label is its aria-label and tooltip, text shows beside the icon, and plus
+ * marks a new drawer.
+ */
+interface MenuItem {
+  label: string;
+  icon: MenuIcon;
+  text?: string;
+  plus?: boolean;
+  act: () => void;
+}
+
+// 16 by 16 line icons in currentColor. An edge icon is a window with that side filled, the drawer.
+const EDGE_BAR: Record<DrawerEdge, string> = {
+  left: '<rect x="2" y="3" width="4" height="10" fill="currentColor" stroke="none"/>',
+  right: '<rect x="10" y="3" width="4" height="10" fill="currentColor" stroke="none"/>',
+  top: '<rect x="2" y="3" width="12" height="3.5" fill="currentColor" stroke="none"/>',
+  bottom: '<rect x="2" y="9.5" width="12" height="3.5" fill="currentColor" stroke="none"/>',
+};
+const ICON_PATHS: Record<MenuIcon, string> = {
+  dock: '<rect x="2" y="3" width="12" height="10" rx="1"/><path d="M8 3v10M2 8h6"/>',
+  float: '<rect x="2" y="5" width="9" height="8" rx="1"/><path d="M5 5V3h9v8h-3"/>',
+  popout: '<path d="M7 3H3v10h10V9"/><path d="M9.5 2.5H13.5V6.5M13.5 2.5L7.5 8.5"/>',
+  close: '<path d="M4 4l8 8M12 4l-8 8"/>',
+  left: '<rect x="2" y="3" width="12" height="10" rx="1"/>' + EDGE_BAR.left,
+  right: '<rect x="2" y="3" width="12" height="10" rx="1"/>' + EDGE_BAR.right,
+  top: '<rect x="2" y="3" width="12" height="10" rx="1"/>' + EDGE_BAR.top,
+  bottom: '<rect x="2" y="3" width="12" height="10" rx="1"/>' + EDGE_BAR.bottom,
+};
+// A new drawer's icon adds a plus, centred in the part of the window the drawer leaves open.
+const PLUS_AT: Record<DrawerEdge, [number, number]> = { left: [10, 8], right: [6, 8], top: [8, 9.75], bottom: [8, 6.25] };
+const plusAt = ([x, y]: [number, number]): string => `<path d="M${x} ${y - 1.75}v3.5M${x - 1.75} ${y}h3.5" stroke-width="1.4"/>`;
+
+function menuIcon(icon: MenuIcon, plus?: boolean): string {
+  const extra = plus && icon in PLUS_AT ? plusAt(PLUS_AT[icon as DrawerEdge]) : "";
+  return `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[icon]}${extra}</svg>`;
+}
 const defaultSheets = new WeakMap<Document, CSSStyleSheet>();
 
 // Adds DEFAULT_CSS to `d` once. A constructed stylesheet needs no inline <style>, so a strict CSP
@@ -924,50 +975,66 @@ export function createDock(opts: DockOptions): Dock {
   doc.addEventListener("pointerdown", outside, true);
   cleanups.push(() => doc.removeEventListener("pointerdown", outside, true), closeMenu);
 
-  const moveItems = (id: string): [string, () => void][] => {
+  // The ⋯ menu's three rows: where the panel can go now (Dock, Float, Pop out, Close), each other
+  // drawer, and a new drawer per edge. Each leaves out where the panel already is.
+  const moveItems = (id: string): MenuItem[][] => {
     const now = where(id);
     const from = now?.kind === "drawer" ? drawerById(now.drawer) : undefined;
-    const items: [string, () => void][] = [];
     const to = (target: Placement) => () => void place(id, target);
-    if (now?.kind !== "grid") items.push(["Dock", to({ kind: "grid" })]);
-    if (now?.kind !== "float") items.push(["Float", to({ kind: "float" })]);
-    if (now?.kind !== "popout" && canPopOut(id)) items.push(["Pop out", () => void popOut(id)]);
+    const places: MenuItem[] = [];
+    if (now?.kind !== "grid") places.push({ label: "Dock", icon: "dock", act: to({ kind: "grid" }) });
+    if (now?.kind !== "float") places.push({ label: "Float", icon: "float", act: to({ kind: "float" }) });
+    if (now?.kind !== "popout" && canPopOut(id)) places.push({ label: "Pop out", icon: "popout", act: () => void popOut(id) });
+    places.push({ label: "Close", icon: "close", act: () => void toggle(id) });
+    const drawers: MenuItem[] = [];
     for (const edge of DRAWER_EDGES) {
-      for (const d of drawersOn(edge)) if (d !== from) items.push([`Move to ${d.title} (${edge})`, to({ kind: "drawer", edge, drawer: d.id })]);
+      for (const d of drawersOn(edge)) if (d !== from) drawers.push({ label: `Move to ${d.title} (${edge})`, icon: edge, text: d.title, act: to({ kind: "drawer", edge, drawer: d.id }) });
     }
+    const fresh: MenuItem[] = [];
     for (const edge of DRAWER_EDGES) {
       // A panel alone in a drawer on this edge would only swap that drawer for an identical one.
       if (from?.edge === edge && from.ids.length === 1) continue;
-      items.push([drawersOn(edge).length ? `New drawer on the ${edge}` : `Move to ${edge} drawer`, to({ kind: "drawer", edge, drawer: newDrawerId(edge) })]);
+      fresh.push({ label: drawersOn(edge).length ? `New drawer on the ${edge}` : `Move to ${edge} drawer`, icon: edge, plus: true, act: to({ kind: "drawer", edge, drawer: newDrawerId(edge) }) });
     }
-    items.push(["Close", () => void toggle(id)]);
-    return items;
+    return [places, drawers, fresh].filter((row) => row.length);
   };
 
-  // The ⋯ menu for one panel: Dock, Float, Pop out, each other drawer, a new drawer per edge and
-  // Close, leaving out where it is. It opens in the ⋯'s own document, which is a popout's for a
+  // The ⋯ menu for one panel, in moveItems' three rows of icon buttons. Each button's aria-label and
+  // title name its action. It opens in the ⋯'s own document, which is a popout's for a
   // panel popped out. A menu opened by a key passes returnTo: focus moves to the first item, and
   // Escape gives it back to returnTo.
   const moveMenu = (anchor: HTMLElement, id: string, returnTo?: HTMLElement): void => {
     closeMenu();
     const mdoc = anchor.ownerDocument;
+    addDefaultStyles(mdoc);
     const list = mdoc.createElement("div");
     list.className = "dock-menu";
     list.setAttribute("role", "menu");
     list.dataset.panel = id;
     const r = anchor.getBoundingClientRect();
-    Object.assign(list.style, { position: "fixed", left: `${Math.round(r.left)}px`, top: `${Math.round(r.bottom + 2)}px`, zIndex: "calc(var(--dv-overlay-z-index, 999) + 300)" });
-    for (const [label, act] of moveItems(id)) {
-      const b = mdoc.createElement("button");
-      b.type = "button";
-      b.className = "dock-menu-item";
-      b.setAttribute("role", "menuitem");
-      b.textContent = label;
-      b.addEventListener("click", () => {
-        closeMenu();
-        act();
-      });
-      list.appendChild(b);
+    // max-content keeps the rows whole near the window's right edge, where a fixed box would shrink
+    // to the space left and stack its buttons in one column.
+    Object.assign(list.style, { width: "max-content", maxWidth: "calc(100vw - 8px)", position: "fixed", left: `${Math.round(r.left)}px`, top: `${Math.round(r.bottom + 2)}px`, zIndex: "calc(var(--dv-overlay-z-index, 999) + 300)" });
+    for (const items of moveItems(id)) {
+      const row = mdoc.createElement("div");
+      row.className = "dock-menu-row";
+      row.setAttribute("role", "group");
+      for (const it of items) {
+        const b = mdoc.createElement("button");
+        b.type = "button";
+        b.className = "dock-menu-item";
+        b.setAttribute("role", "menuitem");
+        b.setAttribute("aria-label", it.label);
+        b.title = it.label;
+        b.innerHTML = menuIcon(it.icon, it.plus);
+        if (it.text) b.append(mdoc.createTextNode(it.text));
+        b.addEventListener("click", () => {
+          closeMenu();
+          it.act();
+        });
+        row.appendChild(b);
+      }
+      list.appendChild(row);
     }
     mdoc.body.appendChild(list);
     // A ⋯ near the window's right edge would push the menu off-screen, so it shifts left to fit.

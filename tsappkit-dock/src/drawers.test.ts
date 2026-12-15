@@ -307,15 +307,15 @@ describe("saved drawers", () => {
 });
 
 describe("move menus", () => {
-  const items = () => [...document.querySelectorAll<HTMLButtonElement>(".dock-menu .dock-menu-item")].map((b) => b.textContent);
-  const pick = (label: string) => [...document.querySelectorAll<HTMLButtonElement>(".dock-menu .dock-menu-item")].find((b) => b.textContent === label)!.click();
+  const items = () => [...document.querySelectorAll<HTMLButtonElement>(".dock-menu .dock-menu-item")].map((b) => b.getAttribute("aria-label"));
+  const pick = (label: string) => [...document.querySelectorAll<HTMLButtonElement>(".dock-menu .dock-menu-item")].find((b) => b.getAttribute("aria-label") === label)!.click();
 
   it("a group's ⋯ button moves its active panel", () => {
     const dock = make();
     dock.show("files");
     const btn = dock.api.getPanel("files")!.group.element.querySelector<HTMLButtonElement>(".dock-move-btn")!;
     btn.click();
-    expect(items()).toEqual(["Float", "Pop out", "Move to Log (bottom)", "Move to left drawer", "Move to right drawer", "Move to top drawer", "New drawer on the bottom", "Close"]);
+    expect(items()).toEqual(["Float", "Pop out", "Close", "Move to Log (bottom)", "Move to left drawer", "Move to right drawer", "Move to top drawer", "New drawer on the bottom"]);
     pick("Move to right drawer");
     expect(dock.where("files")).toEqual({ kind: "drawer", edge: "right", drawer: "right" });
     expect(document.querySelector(".dock-menu")).toBeNull();
@@ -325,7 +325,7 @@ describe("move menus", () => {
     const dock = make();
     dock.show("log");
     drawerEl("bottom")!.querySelector<HTMLElement>('[data-panel="log"] .dock-drawer-tab-menu')!.click();
-    expect(items()).toEqual(["Dock", "Float", "Pop out", "Move to left drawer", "Move to right drawer", "Move to top drawer", "Close"]);
+    expect(items()).toEqual(["Dock", "Float", "Pop out", "Close", "Move to left drawer", "Move to right drawer", "Move to top drawer"]);
     pick("Dock");
     expect(dock.where("log")).toEqual({ kind: "grid" });
   });
@@ -345,7 +345,7 @@ describe("move menus", () => {
     expect(document.querySelector(".dock-menu")).toBeNull();
     expect(key("F10", { shiftKey: true }).defaultPrevented).toBe(true);
     expect(items()[0]).toBe("Dock");
-    expect(document.activeElement?.textContent).toBe("Dock");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Dock");
     document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(document.querySelector(".dock-menu")).toBeNull();
     key("ContextMenu");
@@ -618,8 +618,8 @@ describe("several drawers on one edge (#286)", () => {
   const byId = (id: string) => container.querySelector<HTMLElement>(`.dock-drawer[data-drawer="${id}"]`);
   const tabsOf = (id: string) => [...(byId(id)?.querySelectorAll<HTMLButtonElement>(".dock-drawer-tab") ?? [])].map((b) => b.dataset.panel);
   const isOpen = (id: string) => byId(id)?.style.display === "flex";
-  const items = () => [...document.querySelectorAll<HTMLButtonElement>(".dock-menu .dock-menu-item")].map((b) => b.textContent);
-  const pick = (label: string) => [...document.querySelectorAll<HTMLButtonElement>(".dock-menu .dock-menu-item")].find((b) => b.textContent === label)!.click();
+  const items = () => [...document.querySelectorAll<HTMLButtonElement>(".dock-menu .dock-menu-item")].map((b) => b.getAttribute("aria-label"));
+  const pick = (label: string) => [...document.querySelectorAll<HTMLButtonElement>(".dock-menu .dock-menu-item")].find((b) => b.getAttribute("aria-label") === label)!.click();
 
   // jsdom has neither DragEvent nor DataTransfer, so a drag is plain Events carrying a stub.
   const transfer = () => {
@@ -728,22 +728,27 @@ describe("several drawers on one edge (#286)", () => {
     const dock = rail();
     dock.show("checks");
     byId("checks")!.querySelector<HTMLElement>('[data-panel="checks"] .dock-drawer-tab-menu')!.click();
-    expect(items()).toEqual(["Dock", "Float", "Pop out", "Move to Review (right)", "Move to left drawer", "Move to top drawer", "Move to bottom drawer", "Close"]);
+    expect(items()).toEqual(["Dock", "Float", "Pop out", "Close", "Move to Review (right)", "Move to left drawer", "Move to top drawer", "Move to bottom drawer"]);
     document.querySelector(".dock-menu")!.remove();
 
     dock.show("rules");
     dock.api.getPanel("rules")!.group.element.querySelector<HTMLButtonElement>(".dock-move-btn")!.click();
-    expect(items()).toEqual([
-      "Float",
-      "Pop out",
-      "Move to Checks (right)",
-      "Move to Review (right)",
-      "Move to left drawer",
-      "New drawer on the right",
-      "Move to top drawer",
-      "Move to bottom drawer",
-      "Close",
+    const rows = [...document.querySelectorAll(".dock-menu > .dock-menu-row")].map((r) => [...r.querySelectorAll<HTMLButtonElement>(".dock-menu-item")]);
+    expect(rows.map((r) => r.map((b) => b.getAttribute("aria-label")))).toEqual([
+      ["Float", "Pop out", "Close"],
+      ["Move to Checks (right)", "Move to Review (right)"],
+      ["Move to left drawer", "New drawer on the right", "Move to top drawer", "Move to bottom drawer"],
     ]);
+    // An existing drawer's button shows its name beside the edge icon, and the rest show only an
+    // icon, with the label as the tooltip.
+    expect(rows.flat().length, "every button is in a row").toBe(items().length);
+    expect(rows[1].map((b) => b.textContent)).toEqual(["Checks", "Review"]);
+    for (const b of [...rows[0], ...rows[2]]) {
+      expect(b.textContent, b.title).toBe("");
+      expect(b.title).toBe(b.getAttribute("aria-label"));
+      expect(b.querySelector("svg"), b.title).not.toBeNull();
+    }
+    expect(document.querySelector<HTMLElement>(".dock-menu")!.style.width, "rows keep their width near the window's edge").toBe("max-content");
     pick("Move to Checks (right)");
     expect(tabsOf("checks")).toEqual(["checks", "rules"]);
     expect(tabsOf("review")).toEqual(["review"]);
