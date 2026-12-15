@@ -92,7 +92,7 @@ async function menu(id: string, label: string): Promise<boolean> {
       : dock.api.getPanel(id)!.group.element.querySelector<HTMLElement>(".dock-move-btn");
   anchor!.click();
   await still();
-  const item = [...document.querySelectorAll<HTMLButtonElement>(".dock-menu-item")].find((b) => b.textContent === label);
+  const item = [...document.querySelectorAll<HTMLButtonElement>(".dock-menu-item")].find((b) => b.getAttribute("aria-label") === label);
   item?.click();
   await still();
   return !!item;
