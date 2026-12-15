@@ -92,7 +92,10 @@ async function menu(id: string, label: string): Promise<boolean> {
       : dock.api.getPanel(id)!.group.element.querySelector<HTMLElement>(".dock-move-btn");
   anchor!.click();
   await still();
-  const item = [...document.querySelectorAll<HTMLButtonElement>(".dock-menu-item")].find((b) => b.textContent === label);
+  // A drawer target shows once its edge is picked, and every label names its edge.
+  const edge = /\b(left|right|top|bottom)\b/.exec(label)?.[1];
+  if (edge) document.querySelector<HTMLButtonElement>(`.dock-menu-edges [data-edge="${edge}"]`)?.click();
+  const item = [...document.querySelectorAll<HTMLButtonElement>(".dock-menu-item")].find((b) => b.getAttribute("aria-label") === label);
   item?.click();
   await still();
   return !!item;

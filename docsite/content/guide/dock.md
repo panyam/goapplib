@@ -7,6 +7,8 @@ description: "An IDE-like page from @panyam/tsappkit-dock: panels in a dockview 
 
 The demo below is a dock whose panels are this site's own pages. Open one from the Pages panel, and a link inside it opens its page as another panel. Move any panel with its ⋯ menu, type into Notes in the bottom drawer, and click the Solid counter, then move them around and see that both keep their state. Reload and the layout comes back, open pages included. Panels ▾ lists every panel and where it is, and Reset layout puts everything back.
 
+The ⋯ menu has three rows. The first holds Dock, Float, Pop out and Close as icons. The second picks an edge, and the third holds a new drawer on that edge and each drawer already there, by name. It opens on the edge picked last, else the panel's own, else the first edge with drawers. Each button's `aria-label` and tooltip name its action. The menu's default styles for `.dock-menu`, `.dock-menu-row` and `.dock-menu-item` have no specificity, so an app's own rules win.
+
 {{ demo "dock" 640 }}
 
 ## Panels, hostFor and release

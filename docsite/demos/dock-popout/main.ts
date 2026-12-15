@@ -79,7 +79,7 @@ const until = async (ok: () => boolean) => {
   for (let i = 0; i < 60 && !ok(); i++) await sleep(50);
   return ok();
 };
-const pick = (d: Document, label: string) => [...d.querySelectorAll<HTMLButtonElement>(".dock-menu-item")].find((b) => b.textContent === label);
+const pick = (d: Document, label: string) => [...d.querySelectorAll<HTMLButtonElement>(".dock-menu-item")].find((b) => b.getAttribute("aria-label") === label);
 
 // The reader's way out: the ⋯ on the panel's group, then Pop out.
 async function popOutFromMenu(id: string): Promise<Window | null> {
