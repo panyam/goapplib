@@ -743,11 +743,11 @@ describe("several drawers on one edge (#286)", () => {
     // icon, with the label as the tooltip.
     expect(rows.flat().length, "every button is in a row").toBe(items().length);
     expect(rows[1].map((b) => b.textContent)).toEqual(["Checks", "Review"]);
-    for (const b of [...rows[0], ...rows[2]]) {
-      expect(b.textContent, b.title).toBe("");
-      expect(b.title).toBe(b.getAttribute("aria-label"));
+    for (const b of rows.flat()) {
+      expect(b.title, "every button's tooltip names its action").toBe(b.getAttribute("aria-label"));
       expect(b.querySelector("svg"), b.title).not.toBeNull();
     }
+    for (const b of [...rows[0], ...rows[2]]) expect(b.textContent, b.title).toBe("");
     expect(document.querySelector<HTMLElement>(".dock-menu")!.style.width, "rows keep their width near the window's edge").toBe("max-content");
     pick("Move to Checks (right)");
     expect(tabsOf("checks")).toEqual(["checks", "rules"]);
