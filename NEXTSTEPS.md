@@ -12,7 +12,7 @@ Maintained by /checkpoint: one thread per branch, pruned when the branch merges.
 - Consumer tickets still open from earlier releases: panyam/agni#2166 (seeds and build id), panyam/leetcoach#48, and panyam/thambura#213 (vendored templates; thambura and excaliframe still vendor `ProfilePage.html`, and their next copy needs `path` in their FuncMap). panyam/templar#14 (re-rendering a loaded template) is open there.
 - Waiting on consumers to port onto tsappkit-dock 0.7.11: panyam/diffpp#172 and turnforge/lilbattle#203. lilbattle#203 also needs lilbattle's dockview 1.17 upgraded to 4.13+ first. lilbattle#201 (the v0.7.3 upgrade) is still open. #146 waits on lilbattle's mobile port.
 - Waiting: content services (#6–#9, #13–#15, #17), #18, #19, #28, #29, #43, #44, #49, #56, #64, #82, #83, #118, #146, #223, #225, #267, #283, #310, #359 (a real SeaweedFS in CI).
-- This run: merged #358 (bucket mounts read a SeaweedFS folder object as the folder), and devci cut v0.8.35, published 2026-12-13. panyam/agni#2508 was told to bump to it. No branch threads are open.
+- This run: merged #360 (tsappkit-dock's ⋯ menu is three rows: places, an edge picker, and that edge's drawers), and cut v0.8.36 by hand with `make tag-next LOCAL_CI_BRANCH=main` and `dagbump publish`, published 2026-12-14. agni takes it in its own bump PR. No branch threads are open.
 
 ## Across threads
 
