@@ -265,6 +265,7 @@ const DEFAULT_CSS = [
   ":where(.dock-menu-row + .dock-menu-row) { border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); padding-top: 2px; }",
   ":where(.dock-menu-item) { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 28px; height: 28px; padding: 0 6px; box-sizing: border-box; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }",
   ":where(.dock-menu-item:hover, .dock-menu-item:focus-visible) { background: color-mix(in srgb, currentColor 14%, transparent); outline: none; }",
+  ":where(.dock-menu-item[aria-checked=\"true\"]) { background: color-mix(in srgb, currentColor 22%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent); }",
   ":where(.dock-menu-item svg) { width: 16px; height: 16px; flex: none; }",
 ].join("\n");
 
@@ -272,12 +273,12 @@ const DEFAULT_CSS = [
 type MenuIcon = "dock" | "float" | "popout" | "close" | DrawerEdge;
 
 /**
- * One ⋯ menu button. label is its aria-label and tooltip, text shows beside the icon, and plus
- * marks a new drawer.
+ * One ⋯ menu button. label is its aria-label and tooltip, text shows beside the icon or alone, and
+ * plus marks a new drawer.
  */
 interface MenuItem {
   label: string;
-  icon: MenuIcon;
+  icon?: MenuIcon;
   text?: string;
   plus?: boolean;
   act: () => void;
@@ -975,9 +976,10 @@ export function createDock(opts: DockOptions): Dock {
   doc.addEventListener("pointerdown", outside, true);
   cleanups.push(() => doc.removeEventListener("pointerdown", outside, true), closeMenu);
 
-  // The ⋯ menu's three rows: where the panel can go now (Dock, Float, Pop out, Close), each other
-  // drawer, and a new drawer per edge. Each leaves out where the panel already is.
-  const moveItems = (id: string): MenuItem[][] => {
+  // The ⋯ menu's choices: where the panel can go now (Dock, Float, Pop out, Close), and per edge a
+  // new drawer and each drawer already there. Each leaves out where the panel already is, and an
+  // edge with nothing to offer is left out.
+  const moveItems = (id: string): { places: MenuItem[]; edges: Map<DrawerEdge, MenuItem[]>; from?: DrawerEdge } => {
     const now = where(id);
     const from = now?.kind === "drawer" ? drawerById(now.drawer) : undefined;
     const to = (target: Placement) => () => void place(id, target);
@@ -986,27 +988,33 @@ export function createDock(opts: DockOptions): Dock {
     if (now?.kind !== "float") places.push({ label: "Float", icon: "float", act: to({ kind: "float" }) });
     if (now?.kind !== "popout" && canPopOut(id)) places.push({ label: "Pop out", icon: "popout", act: () => void popOut(id) });
     places.push({ label: "Close", icon: "close", act: () => void toggle(id) });
-    const drawers: MenuItem[] = [];
+    const edges = new Map<DrawerEdge, MenuItem[]>();
     for (const edge of DRAWER_EDGES) {
-      for (const d of drawersOn(edge)) if (d !== from) drawers.push({ label: `Move to ${d.title} (${edge})`, icon: edge, text: d.title, act: to({ kind: "drawer", edge, drawer: d.id }) });
-    }
-    const fresh: MenuItem[] = [];
-    for (const edge of DRAWER_EDGES) {
+      const items: MenuItem[] = [];
       // A panel alone in a drawer on this edge would only swap that drawer for an identical one.
-      if (from?.edge === edge && from.ids.length === 1) continue;
-      fresh.push({ label: drawersOn(edge).length ? `New drawer on the ${edge}` : `Move to ${edge} drawer`, icon: edge, plus: true, act: to({ kind: "drawer", edge, drawer: newDrawerId(edge) }) });
+      if (!(from?.edge === edge && from.ids.length === 1)) {
+        items.push({ label: drawersOn(edge).length ? `New drawer on the ${edge}` : `Move to ${edge} drawer`, icon: edge, plus: true, text: "New", act: to({ kind: "drawer", edge, drawer: newDrawerId(edge) }) });
+      }
+      for (const d of drawersOn(edge)) if (d !== from) items.push({ label: `Move to ${d.title} (${edge})`, text: d.title, act: to({ kind: "drawer", edge, drawer: d.id }) });
+      if (items.length) edges.set(edge, items);
     }
-    return [places, drawers, fresh].filter((row) => row.length);
+    return { places, edges, from: from?.edge };
   };
 
-  // The ⋯ menu for one panel, in moveItems' three rows of icon buttons. Each button's aria-label and
-  // title name its action. It opens in the ⋯'s own document, which is a popout's for a
-  // panel popped out. A menu opened by a key passes returnTo: focus moves to the first item, and
-  // Escape gives it back to returnTo.
+  // The edge the reader last picked in a ⋯ menu, which the next menu opens on.
+  let menuEdge: DrawerEdge | undefined;
+
+  // The ⋯ menu for one panel, in three rows. The first holds Dock, Float, Pop out and Close. The
+  // second picks an edge, as radio buttons, and the third holds that edge's new drawer and its
+  // drawers by name. It opens on the edge picked last, else the panel's own, else the first edge
+  // with drawers. Each button's aria-label and title name its action. It opens in the ⋯'s own
+  // document, which is a popout's for a panel popped out. A menu opened by a key passes returnTo:
+  // focus moves to the first item, and Escape gives it back to returnTo.
   const moveMenu = (anchor: HTMLElement, id: string, returnTo?: HTMLElement): void => {
     closeMenu();
     const mdoc = anchor.ownerDocument;
     addDefaultStyles(mdoc);
+    const { places, edges, from } = moveItems(id);
     const list = mdoc.createElement("div");
     list.className = "dock-menu";
     list.setAttribute("role", "menu");
@@ -1015,31 +1023,81 @@ export function createDock(opts: DockOptions): Dock {
     // max-content keeps the rows whole near the window's right edge, where a fixed box would shrink
     // to the space left and stack its buttons in one column.
     Object.assign(list.style, { width: "max-content", maxWidth: "calc(100vw - 8px)", position: "fixed", left: `${Math.round(r.left)}px`, top: `${Math.round(r.bottom + 2)}px`, zIndex: "calc(var(--dv-overlay-z-index, 999) + 300)" });
-    for (const items of moveItems(id)) {
-      const row = mdoc.createElement("div");
-      row.className = "dock-menu-row";
-      row.setAttribute("role", "group");
-      for (const it of items) {
-        const b = mdoc.createElement("button");
-        b.type = "button";
-        b.className = "dock-menu-item";
-        b.setAttribute("role", "menuitem");
-        b.setAttribute("aria-label", it.label);
-        b.title = it.label;
-        b.innerHTML = menuIcon(it.icon, it.plus);
-        if (it.text) b.append(mdoc.createTextNode(it.text));
-        b.addEventListener("click", () => {
-          closeMenu();
-          it.act();
-        });
-        row.appendChild(b);
-      }
-      list.appendChild(row);
-    }
-    mdoc.body.appendChild(list);
     // A ⋯ near the window's right edge would push the menu off-screen, so it shifts left to fit.
-    const over = list.getBoundingClientRect().right - (mdoc.defaultView?.innerWidth ?? Infinity);
-    if (over > 0) list.style.left = `${Math.max(0, Math.round(r.left - over - 4))}px`;
+    // The third row changes width with the edge, so this runs again on each pick.
+    const fit = (): void => {
+      list.style.left = `${Math.round(r.left)}px`;
+      const over = list.getBoundingClientRect().right - (mdoc.defaultView?.innerWidth ?? Infinity);
+      if (over > 0) list.style.left = `${Math.max(0, Math.round(r.left - over - 4))}px`;
+    };
+    const row = (cls: string): HTMLElement => {
+      const el = mdoc.createElement("div");
+      el.className = `dock-menu-row ${cls}`;
+      el.setAttribute("role", "group");
+      list.appendChild(el);
+      return el;
+    };
+    const button = (it: Pick<MenuItem, "label" | "icon" | "plus" | "text">, role = "menuitem"): HTMLButtonElement => {
+      const b = mdoc.createElement("button");
+      b.type = "button";
+      b.className = "dock-menu-item";
+      b.setAttribute("role", role);
+      b.setAttribute("aria-label", it.label);
+      b.title = it.label;
+      if (it.icon) b.innerHTML = menuIcon(it.icon, it.plus);
+      if (it.text) b.append(mdoc.createTextNode(it.text));
+      return b;
+    };
+    const act = (b: HTMLButtonElement, it: MenuItem): void => {
+      b.addEventListener("click", () => {
+        closeMenu();
+        it.act();
+      });
+    };
+
+    const placeRow = row("dock-menu-places");
+    for (const it of places) {
+      const b = button(it);
+      act(b, it);
+      placeRow.appendChild(b);
+    }
+    if (edges.size) {
+      const edgeRow = row("dock-menu-edges");
+      edgeRow.setAttribute("aria-label", "Drawer edge");
+      const targets = row("dock-menu-targets");
+      const firstWithDrawers = [...edges].find(([e]) => drawersOn(e).length)?.[0];
+      let picked = [menuEdge, from, firstWithDrawers].find((e): e is DrawerEdge => !!e && edges.has(e)) ?? [...edges.keys()][0];
+      const show = (edge: DrawerEdge): void => {
+        picked = edge;
+        for (const b of edgeRow.querySelectorAll<HTMLElement>(".dock-menu-item")) b.setAttribute("aria-checked", String(b.dataset.edge === edge));
+        targets.replaceChildren();
+        targets.dataset.edge = edge;
+        for (const it of edges.get(edge)!) {
+          const b = button(it);
+          b.addEventListener("click", () => {
+            menuEdge = edge;
+            closeMenu();
+            it.act();
+          });
+          targets.appendChild(b);
+        }
+        fit();
+      };
+      for (const edge of edges.keys()) {
+        const b = button({ label: `Drawers on the ${edge}`, icon: edge }, "menuitemradio");
+        b.dataset.edge = edge;
+        b.addEventListener("click", () => {
+          menuEdge = edge;
+          show(edge);
+        });
+        edgeRow.appendChild(b);
+      }
+      mdoc.body.appendChild(list);
+      show(picked);
+    } else {
+      mdoc.body.appendChild(list);
+      fit();
+    }
     menu = list;
     menuReturn = returnTo;
     if (returnTo) list.querySelector<HTMLElement>(".dock-menu-item")?.focus();
