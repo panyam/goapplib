@@ -57,7 +57,7 @@ export interface WalkOptions {
 /** What a finished walk did. */
 export interface WalkResult {
   /** Each step from the start, in order. A `localOnly` step skipped on a remote run has `skipped`. */
-  steps: { id: string; ms: number; screenshot?: string; skipped?: true }[];
+  steps: { id: string; ms: number; screenshot?: string; clicks?: string[]; skipped?: true }[];
   /** In record mode, the Markdown guide beside the screenshots. */
   guide?: string;
   video?: string;
@@ -122,7 +122,25 @@ function defaultTourScript(): string {
   }
 }
 
-function browse(page: Page, pace: Pace, log: (line: string) => void): Browse {
+type Box = { x: number; y: number; width: number; height: number };
+
+// Outlines a box on the page, runs `shoot`, and removes the outline.
+async function outlined(page: Page, box: Box, shoot: () => Promise<unknown>): Promise<void> {
+  await page.evaluate((b) => {
+    const ring = document.createElement("div");
+    ring.className = "tsappkit-walk-clickshot";
+    ring.style.cssText = `position:fixed;z-index:2147483646;pointer-events:none;box-sizing:border-box;border:3px solid #ef4444;border-radius:6px;left:${b.x - 5}px;top:${b.y - 5}px;width:${b.width + 10}px;height:${b.height + 10}px;`;
+    document.documentElement.append(ring);
+  }, box);
+  try {
+    await shoot();
+  } finally {
+    await page.evaluate(() => document.querySelectorAll(".tsappkit-walk-clickshot").forEach((e) => e.remove())).catch(() => {});
+  }
+}
+
+// beforeClick runs with the target's box once the pointer is on it, just before the click.
+function browse(page: Page, pace: Pace, log: (line: string) => void, beforeClick?: (box: Box) => Promise<void>): Browse {
   const b: Browse = {
     page,
     pace,
@@ -131,6 +149,7 @@ function browse(page: Page, pace: Pace, log: (line: string) => void): Browse {
       await el.scrollIntoViewIfNeeded({ timeout: 10_000 });
       const box = await el.boundingBox();
       if (box) await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: Math.max(1, pace.moveSteps) });
+      if (box && beforeClick) await beforeClick(box);
       try {
         await el.click({ timeout: 10_000 });
       } catch (e) {
@@ -227,7 +246,14 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
         result.steps.push({ id: step.id, ms: 0, skipped: true });
         continue;
       }
-      const b = browse(page, pace, log);
+      const clicks: string[] = [];
+      // Record mode shoots each click with its target outlined, for a guide that shows where to click.
+      const clickShot = async (box: Box) => {
+        const path = shot("", step, at).replace(/\.png$/, `-click${clicks.length + 1}.png`);
+        await outlined(page, box, () => page.screenshot({ path }));
+        clicks.push(path);
+      };
+      const b = browse(page, pace, log, mode === "record" ? clickShot : undefined);
       try {
         await step.before?.(b);
         const shown = await show();
@@ -263,6 +289,7 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
         log(`    done in ${ms} ms`);
         if (pace.settle) await sleep(pace.settle);
         const record = { id: step.id, ms } as WalkResult["steps"][number];
+        if (clicks.length) record.clicks = clicks;
         if (mode === "record") {
           record.screenshot = shot("", step, at);
           await page.screenshot({ path: record.screenshot });
@@ -279,7 +306,7 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
     if (mode === "record") {
       const entries = result.steps
         .filter((r) => !r.skipped)
-        .map((r) => ({ step: steps.find((s) => s.id === r.id)!, image: r.screenshot && basename(r.screenshot) }));
+        .map((r) => ({ step: steps.find((s) => s.id === r.id)!, clicks: r.clicks?.map((c) => basename(c)), image: r.screenshot && basename(r.screenshot) }));
       result.guide = join(out, "guide.md");
       writeFileSync(result.guide, guideMarkdown(options.title ?? "Walkthrough", entries));
     }

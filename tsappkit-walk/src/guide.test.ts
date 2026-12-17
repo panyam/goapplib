@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 import { guideMarkdown } from "./guide";
 
 describe("guideMarkdown", () => {
+  it("puts each click shot after the caption and before the step's result", () => {
+    const md = guideMarkdown("G", [{ step: { id: "run", text: "Run the checks." }, clicks: ["3-run-click1.png"], image: "3-run.png" }]);
+    expect(md).toBe(["# G", "", "## 1. Run the checks.", "", "![Where to click](3-run-click1.png)", "", "![Run the checks.](3-run.png)", ""].join("\n"));
+  });
+
   it("writes a section per step with its caption, picture and notes", () => {
     const md = guideMarkdown("Design checks", [
       { step: { id: "intro", title: "Checks", text: "This page checks a design.", notes: "Load, check, read." }, image: "1-intro.png" },

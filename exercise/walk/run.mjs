@@ -70,7 +70,9 @@ const recorded = await walk(looked, { ...base, mode: "record", pace: testPace, v
 const guide = recorded.guide && existsSync(recorded.guide) ? readFileSync(recorded.guide, "utf8") : "";
 const pictures = [...guide.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)].map((m) => m[1]);
 const onDisk = pictures.filter((p) => existsSync(out + "record/" + decodeURI(p))).length;
-check("record-writes-guide", guide.startsWith("# Design checks") && pictures.length === 5 && onDisk === 5, `${pictures.length} picture(s) in guide.md, ${onDisk} on disk`);
+const clickShots = [...guide.matchAll(/!\[Where to click\]/g)].length;
+check("record-writes-guide", guide.startsWith("# Design checks") && pictures.length === 7 && clickShots === 2 && onDisk === 7,
+  `${pictures.length} picture(s) in guide.md, ${clickShots} of them click shots, ${onDisk} on disk`);
 check("record-draws-pointer", seen.pointer === true, `pointer on the page: ${seen.pointer}`);
 check("scripted-panel", seen.buttons?.join() === "close", `panel buttons: ${seen.buttons?.join(", ")}`);
 
