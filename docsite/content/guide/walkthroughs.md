@@ -29,18 +29,18 @@ await walkFromArgs([
 For each step, the walk does four things:
 
 1. It shows the caption, with a spotlight on `target`, and prints `notes` in the terminal.
-2. It waits for Enter in live mode, or for the caption's reading time in record mode.
+2. It waits for Enter in live mode, or for the caption's reading time in record mode and in live mode with `--auto`.
 3. It runs `run`, and `run` acts as a reader would. When the action is one click, `click: "#run"` says it in fewer words.
 4. It waits for the app event named by `advanceOn`.
 
-Then it moves to the next step. `node walkthrough.mjs --live` opens a browser for a presenter. `--record` saves a video, a screenshot per step, a shot of each click with its target outlined, and `guide.md`. `--check`, the default, runs headless and fast, and exits 1 on the first step that fails. `--from 3` starts at step 3.
+Then it moves to the next step. `node walkthrough.mjs --live` opens a browser for a presenter. `--live --auto` moves on by itself at the caption's reading time, for a walk with nobody at the keyboard, and writes no files. `--record` saves a video, a screenshot per step, a shot of each click with its target outlined, and `guide.md`. `--check`, the default, runs headless and fast, and exits 1 on the first step that fails. `--from 3` starts at step 3.
 
 The repo's example lives in `tsappkit-walk/example/`, and `make exercise-walk` runs it in CI.
 
 ## Three kinds of step
 
 - **A page step** has a `target`, or a `click` that doubles as its target. The tour spotlights it. The step's own clicks go through `b.click`, and each one reaches the page wherever it lands: the walk opens a hole at the element just before the click and closes it after. A raw `b.page.mouse.click` doesn't go through `b`, so it stops at the overlay, unless the step sets `block: false`.
-- **A driver-only step** has a `run` and no target. It acts where the tour can't point: a native file dialog through `b.pickFiles`, a second browser, a shell command. The whole page dims while it runs.
+- **A driver-only step** has a `run` and no target. It acts where the tour can't point: a native file dialog through `b.pickFiles`, a second browser, a shell command. The whole page dims while it runs. A native file dialog never shows in a video, so `b.pickFiles("#file", path, { show: true })` draws a stand-in first. It lists the folder and the picked files, and the pointer clicks its Open button. The folder shows only its own name, so a recording leaks no path from the machine. `from: "Downloads"` sets another.
 - **A caption-only step** has neither, and only talks.
 
 ## Steps are data, in two halves
@@ -132,4 +132,4 @@ In live mode the walk goes on. The caption changes to "Step 3 needs a hand", wit
     r to retry, s to skip (you did it by hand), q to quit:
 ```
 
-`r` runs the step again from its `before`. `s` moves on, and the result marks the step `skipped`, with the cause in `failed`. `q` rejects with the `WalkError`. Record mode stops on the first failure, as check mode does, since a recording with a failure in it isn't worth keeping. `ask` in the options replaces the terminal prompt, for a test.
+`r` runs the step again from its `before`. `s` moves on, and the result marks the step `skipped`, with the cause in `failed`. `q` rejects with the `WalkError`. With `--auto` nobody answers, so the caption says the step needs a hand for its reading time, and the walk skips the step as `s` would. Record mode stops on the first failure, as check mode does, since a recording with a failure in it isn't worth keeping. `ask` in the options replaces the terminal prompt, for a test.

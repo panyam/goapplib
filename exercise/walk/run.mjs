@@ -13,6 +13,8 @@ import { steps } from "../../tsappkit-walk/example/steps.mjs";
 
 const pending = {};
 
+const netlistPath = fileURLToPath(new URL("../../tsappkit-walk/example/netlist.txt", import.meta.url));
+
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const url = pathToFileURL(here("../../tsappkit-walk/example/index.html")).href;
 const out = here("./dist/");
@@ -140,6 +142,45 @@ check("live-failure-retry-and-skip",
   tries === 2 && ids(live) === "intro,load,run,pick,details,clear" && pick.skipped && pick.failed === "no neverHappens within 0.5s"
     && answers.length === 3 && answers.at(-1) === "Step 4 needs a hand: no neverHappens within 0.5s [block false]",
   `tries ${tries}, steps ${ids(live)}, pick ${JSON.stringify(pick)}, asked on: ${answers.join(" | ")}`);
+
+// Live mode with advance "auto" runs with nobody at the keyboard: no prompt, and a failed step
+// shows that it needs a hand, then the walk skips it. The race stops a walk that waits on stdin.
+let autoCaption = "";
+const autoSteps = steps.map((s) => {
+  if (s.id === "pick") return { ...s, advanceOn: "neverHappens", timeout: 500, before: (b) => (page = b.page) };
+  if (s.id === "details") return { ...s, before: async () => (autoCaption = await page.evaluate(() => document.querySelector(".tsappkit-tour-text")?.textContent)) };
+  return s;
+});
+const stalled = new Promise((ok) => setTimeout(() => ok("stalled"), 20_000));
+const auto = await Promise.race([walk(autoSteps, { ...base, mode: "live", advance: "auto", pace: testPace, out: out + "auto" }).catch((e) => e.message), stalled]);
+const autoPick = typeof auto === "object" && auto.steps.find((s) => s.id === "pick");
+check("live-auto-skips-failure",
+  typeof auto === "object" && ids(auto) === "intro,load,run,pick,details,clear" && autoPick.skipped && autoPick.failed === "no neverHappens within 0.5s"
+    && autoCaption === "Step 4 needs a hand: no neverHappens within 0.5s",
+  typeof auto === "object" ? `steps ${ids(auto)}, pick ${JSON.stringify(autoPick)}, caption before step 5: ${autoCaption}` : String(auto));
+
+// pickFiles with show draws a stand-in dialog, in check mode too, clear of the caption, and removes
+// it before the files go in. A MutationObserver keeps what the dialog showed, since test pace holds it for 0 ms.
+let drawn = {};
+const drawnSteps = steps.map((s) => s.id !== "load" ? s : {
+  ...s,
+  run: async (b) => {
+    await b.page.evaluate(() => {
+      window.__dialogs = [];
+      new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => {
+        if (!n.classList?.contains("tsappkit-walk-files")) return;
+        const d = n.getBoundingClientRect(), p = document.querySelector(".tsappkit-tour-panel").getBoundingClientRect();
+        window.__dialogs.push(n.textContent + (d.top >= p.bottom || d.bottom <= p.top ? "" : " [covers the caption]"));
+      }))).observe(document.documentElement, { childList: true });
+    });
+    await b.pickFiles("#file", netlistPath, { show: true });
+    drawn = await b.page.evaluate(() => ({ seen: window.__dialogs, left: document.querySelectorAll(".tsappkit-walk-files").length }));
+  },
+});
+const drawnRun = await failure(walk(drawnSteps, { ...base, mode: "check", out: out + "drawn" }));
+check("pickfiles-drawn",
+  drawnRun.message === "passed" && drawn.seen?.length === 1 && /example.*netlist\.txt.*Open$/.test(drawn.seen[0]) && drawn.left === 0,
+  `walk: ${drawnRun.message}; dialog showed ${JSON.stringify(drawn.seen)}, ${drawn.left} left after`);
 
 // A caption chosen in before: the intro counts the findings, and the page and the result show the
 // caption for none. The recorded guide uses it too.

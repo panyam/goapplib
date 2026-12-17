@@ -29,6 +29,14 @@ export interface PageSide {
   reach(boxes: readonly Box[]): void;
   /** The boxes Node found for the live step's located target. `show` clears them. */
   located(boxes: readonly Box[]): void;
+  /**
+   * Draws a stand-in file dialog with `names` picked in the folder `from`, above the tour's overlay,
+   * since a native dialog never shows in a video. Its Open button has the class
+   * `tsappkit-walk-files-open`, for the pointer to click. A second call replaces the first.
+   */
+  files(names: readonly string[], from: string): void;
+  /** Removes the dialog `files` drew. `show` removes it too. */
+  closeFiles(): void;
   end(): void;
 }
 
@@ -50,6 +58,11 @@ export function installPage(opts: PageOptions, win: Window = window): void {
   let ours = false;
   let reach: Box[] = [];
   let located: Box[] = [];
+  let dialog: any = null;
+  const closeFiles = () => {
+    dialog?.remove();
+    dialog = null;
+  };
   const copy = (boxes: readonly Box[]) => boxes.map((b) => ({ x: b.x, y: b.y, width: b.width, height: b.height }));
 
   const stop = () => {
@@ -64,6 +77,7 @@ export function installPage(opts: PageOptions, win: Window = window): void {
   const side: PageSide = {
     show(steps, at) {
       stop();
+      closeFiles();
       reach = [];
       located = [];
       const Tour = w.tsappkit?.Tour;
@@ -110,6 +124,41 @@ export function installPage(opts: PageOptions, win: Window = window): void {
     located(boxes) {
       located = copy(boxes);
     },
+    files(names, from) {
+      closeFiles();
+      const doc = w.document;
+      const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+      dialog = doc.createElement("div");
+      dialog.className = "tsappkit-walk-files";
+      // One below the pointer's z-index, so the pointer stays on top.
+      dialog.style.cssText =
+        "position:fixed;z-index:2147483646;left:50%;top:50%;transform:translate(-50%,-50%);width:420px;" +
+        "font:14px/1.4 system-ui,sans-serif;color:#111;background:#f8f8f8;border:1px solid #bbb;border-radius:10px;" +
+        "box-shadow:0 12px 40px rgba(0,0,0,.35);overflow:hidden;";
+      const row = "padding:6px 14px;";
+      dialog.innerHTML =
+        `<div style="${row}background:#e8e8e8;font-weight:600;">Open</div>` +
+        `<div class="tsappkit-walk-files-from" style="${row}color:#444;border-bottom:1px solid #ddd;">&#128193; ${esc(from)}</div>` +
+        `<ul style="list-style:none;margin:0;padding:6px 0;">` +
+        names.map((n) => `<li class="tsappkit-walk-files-name" style="${row}background:#2563eb;color:#fff;">${esc(n)}</li>`).join("") +
+        `</ul>` +
+        `<div style="${row}text-align:right;border-top:1px solid #ddd;">` +
+        `<span style="display:inline-block;padding:4px 14px;margin-left:8px;border:1px solid #bbb;border-radius:6px;background:#fff;">Cancel</span>` +
+        `<span class="tsappkit-walk-files-open" style="display:inline-block;padding:4px 14px;margin-left:8px;border-radius:6px;background:#2563eb;color:#fff;">Open</span>` +
+        `</div>`;
+      doc.documentElement.append(dialog);
+      // The caption stays readable: the dialog goes below the tour's panel, or above it when the
+      // panel sits too low for that.
+      const panel = doc.querySelector?.(".tsappkit-tour-panel")?.getBoundingClientRect();
+      const height = dialog.getBoundingClientRect?.().height;
+      if (panel && height) {
+        const gap = 16;
+        const top = panel.bottom + gap + height <= w.innerHeight ? panel.bottom + gap : Math.max(gap, panel.top - gap - height);
+        dialog.style.top = `${top}px`;
+        dialog.style.transform = "translateX(-50%)";
+      }
+    },
+    closeFiles,
     end: stop,
   };
   w.__tsappkitWalk = side;

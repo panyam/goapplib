@@ -72,8 +72,23 @@ export interface Browse {
    * under `label`. It throws after `timeout` ms (30 s by default), naming the label.
    */
   until(what: Promise<unknown> | (() => unknown), label: string, timeout?: number): Promise<void>;
-  /** Sets the files of a file input, in place of the native file dialog a browser driver can't reach. */
-  pickFiles(selector: string, paths: string | readonly string[]): Promise<void>;
+  /**
+   * Sets the files of a file input, in place of the native file dialog a browser driver can't reach.
+   * With `show`, it first draws a stand-in dialog with the picked files, holds it for their reading
+   * time, and clicks its Open button, so a video shows what was picked and from where.
+   */
+  pickFiles(selector: string, paths: string | readonly string[], options?: PickFilesOptions): Promise<void>;
+}
+
+/** How `pickFiles` shows the pick. */
+export interface PickFilesOptions {
+  /** Whether to draw a stand-in file dialog before setting the files. Defaults to false. */
+  show?: boolean;
+  /**
+   * The folder the dialog shows. Defaults to the name of the first file's folder alone, so a video
+   * shows no full path from the machine that recorded it.
+   */
+  from?: string;
 }
 
 /**

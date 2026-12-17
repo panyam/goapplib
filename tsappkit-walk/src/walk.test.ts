@@ -8,6 +8,11 @@ describe("walkArgs", () => {
     expect(walkArgs(["--from", "pick", "--record"])).toEqual({ mode: "record", from: "pick" });
   });
 
+  it("reads --auto as live mode's auto-advance", () => {
+    expect(walkArgs(["--live", "--auto"])).toEqual({ mode: "live", advance: "auto" });
+    expect(walkArgs(["--auto", "--live", "--from", "2"])).toEqual({ mode: "live", from: 2, advance: "auto" });
+  });
+
   it("refuses --from without a value", () => {
     expect(() => walkArgs(["--from"])).toThrow("--from needs");
   });

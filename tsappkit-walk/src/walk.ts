@@ -1,6 +1,6 @@
 import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { basename, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { chromium, type Browser, type BrowserContext, type BrowserContextOptions, type LaunchOptions, type Locator, type Page } from "playwright-core";
 import { guideMarkdown } from "./guide";
@@ -74,6 +74,13 @@ export interface WalkOptions {
    */
   block?: boolean;
   /**
+   * How live mode moves to the next step. `"enter"`, the default, waits for the presenter to press
+   * Enter. `"auto"` waits for the caption's reading time, as record mode does, so the walk runs with
+   * nobody at the keyboard. A step that fails then shows that it needs a hand for its reading time,
+   * and the walk skips it. Check and record mode ignore this.
+   */
+  advance?: "enter" | "auto";
+  /**
    * How live mode asks the presenter something and reads the answer. Defaults to a readline prompt
    * on the terminal. A test passes answers from a list.
    */
@@ -109,22 +116,24 @@ export class WalkError extends Error {
 }
 
 /**
- * Reads `--live`, `--record`, `--check` and `--from N` from a command line. Check mode is the
- * default, so a bare run in CI checks.
+ * Reads `--live`, `--record`, `--check`, `--auto` and `--from N` from a command line. Check mode is
+ * the default, so a bare run in CI checks. `--auto` sets `advance: "auto"`, which live mode reads.
  */
-export function walkArgs(argv: readonly string[]): { mode: Mode; from?: number | string } {
+export function walkArgs(argv: readonly string[]): { mode: Mode; from?: number | string; advance?: "auto" } {
   let mode: Mode = "check";
   let from: number | string | undefined;
+  let auto = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--live" || a === "--record" || a === "--check") mode = a.slice(2) as Mode;
+    else if (a === "--auto") auto = true;
     else if (a === "--from") {
       const v = argv[++i];
       if (v === undefined) throw new Error("--from needs a step number or id");
       from = /^\d+$/.test(v) ? Number(v) : v;
     }
   }
-  return from === undefined ? { mode } : { mode, from };
+  return { mode, ...(from === undefined ? {} : { from }), ...(auto ? { advance: "auto" as const } : {}) };
 }
 
 /** The index of the step `from` names, 0 when it's undefined. It throws on a step the walk doesn't have. */
@@ -278,8 +287,24 @@ function browse(page: Page, pace: Pace, log: (line: string) => void, beforeClick
       }
       log(`    ${label} after ${secs(Date.now() - t0)}`);
     },
-    async pickFiles(selector, paths) {
-      await page.setInputFiles(selector, typeof paths === "string" ? paths : [...paths]);
+    async pickFiles(selector, paths, opts) {
+      const list = typeof paths === "string" ? [paths] : [...paths];
+      if (opts?.show) {
+        const names = list.map((p) => basename(p));
+        const from = opts.from ?? (list.length ? basename(dirname(resolve(list[0]))) : "");
+        await page.evaluate(({ names, from }) => ((window as any).__tsappkitWalk as PageSide).files(names, from), { names, from });
+        await sleep(readingTime(pace, [from, ...names].join(" ")));
+        // The pointer clicks the dialog's Open button. The dialog sits above the overlay, so the
+        // click lands on it and nothing else.
+        const box = await page.locator(".tsappkit-walk-files-open").boundingBox();
+        if (box) {
+          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: Math.max(1, pace.moveSteps) });
+          await page.mouse.down();
+          await page.mouse.up();
+        }
+        await page.evaluate(() => ((window as any).__tsappkitWalk as PageSide).closeFiles());
+      }
+      await page.setInputFiles(selector, list);
     },
   };
   return b;
@@ -292,7 +317,8 @@ function browse(page: Page, pace: Pace, log: (line: string) => void, beforeClick
  * step again on each page load. In check and record mode, the first step that throws, or whose event
  * doesn't come within its `timeout`, rejects the walk with a `WalkError` and a screenshot. In live
  * mode the caption says the step needs a hand, clicks reach the whole page, and the terminal asks
- * whether to retry the step, skip it or quit (see `afterFailure`).
+ * whether to retry the step, skip it or quit (see `afterFailure`). With `advance: "auto"`, live mode
+ * waits for the reading time instead of Enter, and skips a step that fails.
  */
 export async function walk(steps: readonly Step[], options: WalkOptions): Promise<WalkResult> {
   const halves = pageHalves(steps).map((h) => (h.block === undefined && options.block !== undefined ? { ...h, block: options.block } : h));
@@ -323,8 +349,10 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
   }
   // A persistent context opens with a page of its own.
   const page = context.pages()[0] ?? (await context.newPage());
-  const rl = mode === "live" && !options.ask ? createInterface({ input: process.stdin, output: process.stdout }) : null;
-  const ask = mode === "live" ? (options.ask ?? ((q: string) => rl!.question(q))) : null;
+  // Auto-advance live mode asks nothing, so it opens no prompt on the terminal.
+  const auto = mode === "live" && options.advance === "auto";
+  const rl = mode === "live" && !auto && !options.ask ? createInterface({ input: process.stdin, output: process.stdout }) : null;
+  const ask = mode === "live" && !auto ? (options.ask ?? ((q: string) => rl!.question(q))) : null;
   const result: WalkResult = { steps: [] };
 
   let waiting: { at: number; done: () => void } | null = null;
@@ -436,12 +464,15 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
           await page.screenshot({ path }).catch(() => {});
           const why = e instanceof Error ? e.message.split("\n")[0] : String(e);
           const failed = new WalkError(`step ${at + 1} (${step.id}): ${why}`, step.id, at, path);
-          if (!ask) throw failed;
+          if (!ask && !auto) throw failed;
           // Live: say so on the page and in the terminal, let the presenter click through, and ask.
+          // Auto-advance leaves the message up for its reading time, then skips the step.
           log(`    step ${at + 1} needs a hand: ${why}\n    screenshot: ${path}`);
-          const trouble = halves.map((h, i) => (i === at ? { ...h, text: `Step ${at + 1} needs a hand: ${why}`, block: false } : h));
+          const help = `Step ${at + 1} needs a hand: ${why}`;
+          const trouble = halves.map((h, i) => (i === at ? { ...h, text: help, block: false } : h));
           await show(trouble).catch(() => {});
-          const choice = await afterFailure(ask);
+          if (auto) await sleep(readingTime(pace, help));
+          const choice = ask ? await afterFailure(ask) : "skip";
           if (choice === "quit") throw failed;
           if (choice === "skip") {
             result.steps.push({ id: step.id, ms: 0, skipped: true, failed: why });
