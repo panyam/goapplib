@@ -20,8 +20,8 @@ describe("pageHalf", () => {
   });
 
   it("names the step and the field when a function would have to cross into the page", () => {
-    const target = { ...open, target: (() => "#open") as unknown as string };
-    expect(() => pageHalf(target)).toThrow('step "open": target must be a CSS selector');
+    const target = { ...open, target: 42 as unknown as string };
+    expect(() => pageHalf(target)).toThrow('step "open": target must be a CSS selector, a list of them, or a function of the page');
     const where = { ...open, advanceOn: { event: "reportOpened", where: () => true } as unknown as string };
     expect(() => pageHalf(where)).toThrow('step "open": advanceOn must be an event name');
   });
@@ -38,6 +38,18 @@ describe("pageHalf", () => {
 
   it("leaves out the fields a step doesn't set", () => {
     expect(pageHalf({ id: "intro", text: "Hello." })).toEqual({ id: "intro", text: "Hello." });
+  });
+});
+
+describe("located targets and block", () => {
+  it("leaves a target that is a function of the page in Node, and marks the half", () => {
+    const half = pageHalf({ id: "menu", text: "", target: (page) => page.getByRole("menu") });
+    expect(half).toEqual({ id: "menu", text: "", located: true });
+  });
+
+  it("keeps block, and refuses one that isn't a boolean", () => {
+    expect(pageHalf({ id: "a", text: "", block: false }).block).toBe(false);
+    expect(() => pageHalf({ id: "a", text: "", block: "no" as unknown as boolean })).toThrow('step "a": block must be true or false');
   });
 });
 

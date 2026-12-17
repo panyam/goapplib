@@ -28,6 +28,17 @@ export interface PageStep {
    */
   target?: string | readonly string[];
   /**
+   * Set by `pageHalf` on a step whose target is a function of the page. Node resolves it to boxes
+   * and sends them in, so the page side has no selector to run.
+   */
+  located?: true;
+  /**
+   * Whether clicks outside the spotlight stop at the tour's overlay. Defaults to the walk's `block`,
+   * which defaults to true. `false` keeps the spotlight and lets every click through, for a step
+   * whose action wanders, such as one that clicks without `b.click`.
+   */
+  block?: boolean;
+  /**
    * The app event that finishes the step. The walk waits for it after `run`, through the page's
    * event source (see `WalkOptions.bus`). `equals` tests its payload. A test that plain data can't
    * express goes in `run`, with `b.until`.
@@ -59,8 +70,21 @@ export interface Browse {
   pickFiles(selector: string, paths: string | readonly string[]): Promise<void>;
 }
 
+/**
+ * A step's target written as Playwright locators, for elements a CSS selector can't find, such as
+ * `(page) => page.getByRole("menu")`. The walk resolves it to boxes in Node while the step is live,
+ * about every 150 ms, and the tour spotlights the boxes.
+ */
+export type LocateTarget = (page: Page) => Locator | readonly Locator[];
+
 /** One step of a walk: the page's half, and what the driver does in Node. */
-export interface Step extends PageStep {
+export interface Step extends Omit<PageStep, "target" | "located"> {
+  /**
+   * What the tour spotlights: a CSS selector, a list of them, or a function of the page that returns
+   * Playwright locators (see `LocateTarget`). Clicks the step makes with `b.click` reach the page
+   * whatever this is. A step without one dims the whole page.
+   */
+  target?: string | readonly string[] | LocateTarget;
   /** The presenter's talking points, printed in the terminal and written in the guide. */
   notes?: string;
   /** Runs before the caption goes up, such as to set up what the caption is about. */
@@ -85,7 +109,7 @@ export interface Step extends PageStep {
  * The page's half of a step, checked: a function in it can't reach the page, so one throws here,
  * naming the step and the field. A step with `click` and no `target` gets its click as the target.
  */
-export function pageHalf(step: PageStep & Pick<Step, "click" | "run">): PageStep {
+export function pageHalf(step: Step): PageStep {
   const where = `step ${JSON.stringify(step.id)}`;
   if (typeof step.id !== "string" || !step.id) throw new Error(`a step needs a string id, got ${JSON.stringify(step.id)}`);
   if (typeof step.text !== "string") throw new Error(`${where}: text must be a string`);
@@ -104,12 +128,15 @@ export function pageHalf(step: PageStep & Pick<Step, "click" | "run">): PageStep
   if (step.click !== undefined && typeof step.click !== "string") throw new Error(`${where}: click must be a CSS selector`);
   if (step.click !== undefined && step.run !== undefined) throw new Error(`${where}: give click or run, not both`);
   const target = step.target ?? step.click;
-  if (target !== undefined && typeof target !== "string" && !(Array.isArray(target) && target.every((t) => typeof t === "string"))) {
-    throw new Error(`${where}: target must be a CSS selector or a list of them`);
+  if (target !== undefined && typeof target !== "string" && typeof target !== "function" && !(Array.isArray(target) && target.every((t) => typeof t === "string"))) {
+    throw new Error(`${where}: target must be a CSS selector, a list of them, or a function of the page`);
   }
+  if (step.block !== undefined && typeof step.block !== "boolean") throw new Error(`${where}: block must be true or false`);
   const half: PageStep = { id: step.id, text: step.text };
   if (step.title !== undefined) half.title = step.title;
-  if (target !== undefined) half.target = typeof target === "string" ? target : [...target];
+  if (typeof target === "function") half.located = true;
+  else if (target !== undefined) half.target = typeof target === "string" ? target : [...(target as readonly string[])];
+  if (step.block !== undefined) half.block = step.block;
   if (step.advanceOn !== undefined) {
     half.advanceOn = typeof step.advanceOn === "string" ? step.advanceOn : JSON.parse(JSON.stringify(step.advanceOn));
   }

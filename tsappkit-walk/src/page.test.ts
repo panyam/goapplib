@@ -69,6 +69,23 @@ describe("installPage", () => {
     expect(FakeTour.made[1].steps[0].target()).toEqual([]);
   });
 
+  it("adds the boxes Node found for a located target to the live step's holes", () => {
+    const { side } = fakeWindow();
+    const located = [{ id: "menu", text: "", located: true as const }, { id: "after", text: "" }];
+    side.show(located, 0);
+    const box = { x: 1, y: 2, width: 3, height: 4 };
+    side.located([box]);
+    const [menu, after] = FakeTour.made[0].steps;
+    expect(menu.target()).toEqual([box]);
+    expect(after.target()).toEqual([]);
+  });
+
+  it("passes block to the tour", () => {
+    const { side } = fakeWindow();
+    side.show([{ id: "a", text: "", block: false }, { id: "b", text: "" }], 0);
+    expect(FakeTour.made[0].steps.map((s: any) => s.block)).toEqual([false, undefined]);
+  });
+
   it("matches an equals against the payload's fields, nested ones too", () => {
     const { side } = fakeWindow();
     side.show([{ id: "pick", text: "", advanceOn: { event: "picked", equals: { id: "F2", at: { row: 1 } } } }], 0);

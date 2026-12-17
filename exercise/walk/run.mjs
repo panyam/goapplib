@@ -85,6 +85,21 @@ check("driver-click-outside-spotlight", ids(outside) === "intro,load,run,pick,de
 const blocked = await failure(walk(replace("run", { target: "#details", click: undefined, run: (b) => b.page.click("#run", { timeout: 1500 }) }), { ...base, mode: "check", out: out + "blocked" }));
 check("raw-click-outside-spotlight-fails", blocked.step === "run" && blocked.message.includes("Timeout 1500ms"), blocked.message.split("\n")[0]);
 
+// block: false lets the same raw click through, on one step or as the walk's default.
+const unblocked = await walk(replace("run", { target: "#details", click: undefined, block: false, run: (b) => b.page.click("#run", { timeout: 1500 }) }), { ...base, mode: "check", out: out + "unblocked" });
+check("block-false-lets-raw-click-through", ids(unblocked) === "intro,load,run,pick,details,clear", `steps: ${ids(unblocked)}`);
+
+// A target written as a locator: Node finds Clear by its role and name, and the tour cuts one hole for it.
+const holes = (b) => b.page.evaluate(() => document.querySelector(".tsappkit-tour")?.dataset.tourHoles);
+const located = await walk(replace("clear", {
+  target: (page) => page.getByRole("button", { name: "Clear" }),
+  run: async (b) => {
+    await b.until(async () => (await holes(b)) === "1", "one hole round Clear", 3000);
+    await b.click(b.page.getByRole("button", { name: "Clear" }));
+  },
+}), { ...base, mode: "check", out: out + "located" });
+check("located-target", ids(located) === "intro,load,run,pick,details,clear", `steps: ${ids(located)}`);
+
 const silent = await failure(walk(replace("run", { advanceOn: "neverHappens", timeout: 1500 }), { ...base, mode: "check", out: out + "silent" }));
 check("missing-event-fails", silent.step === "run" && silent.message.includes("no neverHappens within 1.5s") && existsSync(silent.screenshot ?? ""), silent.message);
 

@@ -6,7 +6,7 @@ import { chromium, type LaunchOptions, type Locator, type Page } from "playwrigh
 import { guideMarkdown } from "./guide";
 import { installPage, type Box, type PageSide, type ShowResult } from "./page";
 import { readingTime, testPace, viewerPace, type Pace } from "./pace";
-import { eventName, pageHalves, type Browse, type PageStep, type Step } from "./step";
+import { eventName, pageHalves, type Browse, type LocateTarget, type PageStep, type Step } from "./step";
 
 /**
  * How a walk runs. `live` opens a browser and waits for Enter before each step acts. `record` moves
@@ -28,7 +28,7 @@ export interface WalkOptions {
   out?: string;
   /**
    * The path of tsappkit's `tour.iife.js`. Defaults to the one in the installed `@panyam/tsappkit`,
-   * which needs 0.8.37 or later.
+   * which needs 0.8.39 or later.
    */
   tourScript?: string;
   /**
@@ -50,6 +50,12 @@ export interface WalkOptions {
   video?: boolean;
   /** The guide's title, in record mode. Defaults to "Walkthrough". */
   title?: string;
+  /**
+   * The `block` of each step that doesn't set its own. Defaults to true: clicks outside the spotlight
+   * stop at the overlay, apart from the walk's own `b.click`. `false` suits an app whose steps click
+   * through locators the walk doesn't see.
+   */
+  block?: boolean;
   /** Where the walk's lines go. Defaults to `console.log`. */
   log?: (line: string) => void;
 }
@@ -118,7 +124,7 @@ function defaultTourScript(): string {
   try {
     return createRequire(import.meta.url).resolve("@panyam/tsappkit/tour.iife.js");
   } catch {
-    throw new Error("can't find @panyam/tsappkit/tour.iife.js: install @panyam/tsappkit 0.8.37 or later, or pass tourScript");
+    throw new Error("can't find @panyam/tsappkit/tour.iife.js: install @panyam/tsappkit 0.8.39 or later, or pass tourScript");
   }
 }
 
@@ -145,6 +151,33 @@ const frames = (page: Page) => page.evaluate(() => new Promise<void>((ok) => req
 
 const reach = (page: Page, boxes: Box[]) =>
   page.evaluate((bs) => ((window as any).__tsappkitWalk as PageSide | undefined)?.reach(bs), boxes);
+
+// Resolves a located target to boxes in Node about every 150 ms, and sends them to the page, until
+// the returned function stops it. A navigation or a closed page skips a round.
+function follow(page: Page, locate: LocateTarget): () => void {
+  let stopped = false;
+  const round = async () => {
+    const found = locate(page);
+    const list = Array.isArray(found) ? found : [found as Locator];
+    const boxes: Box[] = [];
+    for (const l of list) {
+      for (const el of await l.all()) {
+        const box = await el.boundingBox().catch(() => null);
+        if (box) boxes.push(box);
+      }
+    }
+    if (!stopped) await page.evaluate((bs) => ((window as any).__tsappkitWalk as PageSide | undefined)?.located(bs), boxes);
+  };
+  void (async () => {
+    while (!stopped) {
+      await round().catch(() => {});
+      await sleep(150);
+    }
+  })();
+  return () => {
+    stopped = true;
+  };
+}
 
 // beforeClick runs with the target's box once the pointer is on it, just before the click.
 function browse(page: Page, pace: Pace, log: (line: string) => void, beforeClick?: (box: Box) => Promise<void>): Browse {
@@ -218,7 +251,7 @@ function browse(page: Page, pace: Pace, log: (line: string) => void, beforeClick
  * `timeout`, rejects the walk with a `WalkError` and a screenshot.
  */
 export async function walk(steps: readonly Step[], options: WalkOptions): Promise<WalkResult> {
-  const halves = pageHalves(steps);
+  const halves = pageHalves(steps).map((h) => (h.block === undefined && options.block !== undefined ? { ...h, block: options.block } : h));
   let at = startIndex(steps, options.from);
   const { mode } = options;
   const pace = options.pace ?? (mode === "check" ? testPace : viewerPace);
@@ -268,10 +301,12 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
         clicks.push(path);
       };
       const b = browse(page, pace, log, mode === "record" ? clickShot : undefined);
+      let unfollow = () => {};
       try {
         await step.before?.(b);
         const shown = await show();
         if ("error" in shown) throw new Error(shown.error);
+        if (typeof step.target === "function") unfollow = follow(page, step.target);
         if (step.advanceOn && !shown.bus) throw new Error(`it waits for ${eventName(step.advanceOn)}, but the page has no window.${bus} to hear it on`);
         log(`\n[${at + 1}/${steps.length}] ${step.title ? `${step.title}: ` : ""}${step.text}`);
         if (step.notes) log(step.notes.split("\n").map((l) => `    ${l}`).join("\n"));
@@ -299,6 +334,7 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
           waiting = null;
           clearTimeout(timer);
         }
+        unfollow();
         const ms = Date.now() - t0;
         log(`    done in ${ms} ms`);
         if (pace.settle) await sleep(pace.settle);
@@ -310,6 +346,7 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
         }
         result.steps.push(record);
       } catch (e) {
+        unfollow();
         const path = shot("failed-", step, at);
         await page.screenshot({ path }).catch(() => {});
         const why = e instanceof Error ? e.message.split("\n")[0] : String(e);

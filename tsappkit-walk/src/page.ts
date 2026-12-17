@@ -27,6 +27,8 @@ export interface PageSide {
    * next call. `reach([])` clears them, and so does `show`.
    */
   reach(boxes: readonly Box[]): void;
+  /** The boxes Node found for the live step's located target. `show` clears them. */
+  located(boxes: readonly Box[]): void;
   end(): void;
 }
 
@@ -47,6 +49,8 @@ export function installPage(opts: PageOptions, win: Window = window): void {
   let detach: (() => void) | null = null;
   let ours = false;
   let reach: Box[] = [];
+  let located: Box[] = [];
+  const copy = (boxes: readonly Box[]) => boxes.map((b) => ({ x: b.x, y: b.y, width: b.width, height: b.height }));
 
   const stop = () => {
     detach?.();
@@ -61,6 +65,7 @@ export function installPage(opts: PageOptions, win: Window = window): void {
     show(steps, at) {
       stop();
       reach = [];
+      located = [];
       const Tour = w.tsappkit?.Tour;
       if (typeof Tour !== "function") return { error: "window.tsappkit.Tour is missing, so tour.iife.js didn't load" };
       const doc = w.document;
@@ -77,7 +82,8 @@ export function installPage(opts: PageOptions, win: Window = window): void {
           id: s.id,
           title: s.title,
           text: s.text,
-          target: () => [...(sels ? sels.flatMap((sel) => Array.from(doc.querySelectorAll(sel))) : []), ...reach],
+          target: () => [...(sels ? sels.flatMap((sel) => Array.from(doc.querySelectorAll(sel))) : []), ...(s.located ? located : []), ...reach],
+          block: s.block,
           advanceOn:
             s.advanceOn === undefined
               ? undefined
@@ -99,7 +105,10 @@ export function installPage(opts: PageOptions, win: Window = window): void {
       return { bus: detach !== null };
     },
     reach(boxes) {
-      reach = boxes.map((b) => ({ x: b.x, y: b.y, width: b.width, height: b.height }));
+      reach = copy(boxes);
+    },
+    located(boxes) {
+      located = copy(boxes);
     },
     end: stop,
   };
