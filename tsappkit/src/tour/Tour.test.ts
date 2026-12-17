@@ -153,6 +153,78 @@ describe("Tour", () => {
     expect(tour.step?.id).toBe("look");
   });
 
+  it("runs onAdvance on an advanceOn match, before the next step goes live", () => {
+    const log: string[] = [];
+    tour = new Tour<Ev>(steps, {
+      onAdvance: (s, i) => log.push(`advance ${s.id} ${i}`),
+      onStep: (s) => log.push(`step ${s.id}`),
+    });
+    tour.start();
+    tour.notify("checksRun");
+    expect(log).toEqual(["step run", "advance run 0", "step cell"]);
+    expect(tour.step?.id).toBe("cell");
+  });
+
+  it("moves on only once when onAdvance moves the tour itself", () => {
+    tour = new Tour<Ev>(steps, { onAdvance: (_, i) => tour!.start(i + 1) });
+    tour.start();
+    tour.notify("checksRun");
+    expect(tour.step?.id).toBe("cell");
+  });
+
+  it("doesn't run onAdvance when the reader presses Next", () => {
+    const advanced = vi.fn();
+    tour = new Tour<Ev>(steps, { onAdvance: advanced });
+    tour.start(2);
+    button("next")!.click();
+    expect(advanced).not.toHaveBeenCalled();
+  });
+
+  describe("scripted", () => {
+    it("runs onAdvance on a match and stays on the step until moved", () => {
+      const advanced: [string, number][] = [];
+      tour = new Tour<Ev>(steps, { scripted: true, onAdvance: (s, i) => advanced.push([s.id, i]) });
+      tour.start();
+      tour.notify("checksRun");
+      expect(advanced).toEqual([["run", 0]]);
+      expect(tour.index).toBe(0);
+      tour.start(tour.index + 1);
+      expect(tour.step?.id).toBe("cell");
+    });
+
+    it("does the same for a DOM trigger", () => {
+      const tip = document.body.appendChild(document.createElement("span"));
+      const advanced = vi.fn();
+      tour = new Tour<Ev>([{ id: "hover", text: "", target: () => tip, advanceOn: { dom: "pointerenter" } }, steps[2]], {
+        scripted: true,
+        onAdvance: advanced,
+      });
+      tour.start();
+      tip.dispatchEvent(new Event("pointerenter"));
+      expect(advanced).toHaveBeenCalledOnce();
+      expect(tour.step?.id).toBe("hover");
+    });
+
+    it("hides Next and Show me, and keeps the close button and Esc", () => {
+      const e = ended();
+      tour = new Tour<Ev>([{ ...steps[2], doItForMe: () => {} }], { scripted: true, onEnd: e.onEnd });
+      tour.start();
+      expect(button("next")).toBeNull();
+      expect(button("showme")).toBeNull();
+      expect(button("close")).not.toBeNull();
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      expect(e.log).toEqual([["cancelled", "look"]]);
+    });
+
+    it("still ends off path", () => {
+      const e = ended();
+      tour = new Tour<Ev>(steps, { scripted: true, onEnd: e.onEnd });
+      tour.start(1);
+      tour.notify("cellSelected", { table: "t", row: 1 });
+      expect(e.log).toEqual([["offPath", "cell"]]);
+    });
+  });
+
   it("stops pointer input on the overlay from reaching the page's listeners", () => {
     const outside = vi.fn();
     document.addEventListener("click", outside);

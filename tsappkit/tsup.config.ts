@@ -25,4 +25,14 @@ export default defineConfig([
     clean: false,
     minify: false,
   },
+  // Tour as one classic script, for a page that doesn't bundle tsappkit: a browser driver injects
+  // it with addInitScript (#363).
+  {
+    entry: { 'tour.iife': 'src/tour/iife.ts' },
+    format: ['iife'],
+    outExtension: () => ({ js: '.js' }),
+    sourcemap: true,
+    clean: false,
+    minify: false,
+  },
 ]);

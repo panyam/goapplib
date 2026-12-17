@@ -86,6 +86,43 @@ Theme it with custom properties on `:root` or `.tsappkit-tour`:
 
 `labels` in the options renames the panel's buttons. `padding` sets how far a hole extends past its target (4 px by default).
 
+## Driving a tour from a script
+
+Picture a browser driver recording a walkthrough. On each step it shows the caption, clicks for the reader, waits for the app's event and takes a screenshot. A reader's tour gets in the way here. The panel offers Next and "Show me", and nobody presses them. The step's event moves the tour on before the screenshot.
+
+`scripted: true` hands the moving to the driver:
+
+```ts
+const tour = new Tour<AppEvents>(steps, {
+  scripted: true,
+  onAdvance: (step, index) => report(step.id),
+});
+tour.attach(bus);
+tour.start(2);
+```
+
+The panel shows the caption and the close button only. When the step's `advanceOn` matches, the tour runs `onAdvance` and stays on the step. The driver moves on with `tour.start(tour.index + 1)`. After the last step it calls `tour.end("done")`. Esc, the close button and `offPath` work as in a reader's tour, so `onEnd` still reports a presenter who closed the overlay, or an app that went off path.
+
+`onAdvance` works without `scripted` too. It runs on each `advanceOn` match, just before the tour moves on, so an app can log a reader's progress. Pressing Next doesn't run it.
+
+The overlay still blocks pointer input outside the holes, and that includes a driver's clicks. So a step whose driver clicks something should name it in `target`. The audience then sees where the click lands as well.
+
+### Loading it into a page that doesn't bundle tsappkit
+
+`@panyam/tsappkit/tour.iife.js` is Tour as one classic script. It sets `window.tsappkit.Tour` and brings its own styles. A page loads it with a `<script>` tag. A Playwright driver injects it into any page:
+
+```js
+await page.exposeFunction("report", (id, at) => console.log(`step ${id} done`));
+await page.addInitScript({ path: require.resolve("@panyam/tsappkit/tour.iife.js") });
+await page.goto(appUrl);
+await page.evaluate(() => {
+  window.tour = new tsappkit.Tour(steps, { scripted: true, onAdvance: (s, i) => window.report(s.id, i) });
+  tour.start(0);
+});
+```
+
+A navigation drops the overlay. The init script runs again on the new page, so the driver builds the tour and calls `start(at)` once more.
+
 ## Testing a tour
 
-The step machine runs without layout, so `notify` in a plain unit test covers advancing, going off path and ending. Whether a click inside a hole reaches its target needs a real browser. `make exercise-tour` drives a fixture app's tour in headless Chromium, clicking through the holes the way a reader would, and an app's own browser test can take its tour the same way, acting only through the holes.
+The step machine runs without layout, so `notify` in a plain unit test covers advancing, going off path and ending. Whether a click inside a hole reaches its target needs a real browser. `make exercise-tour` drives a fixture app's tour in headless Chromium, clicking through the holes the way a reader would, and an app's own browser test can take its tour the same way, acting only through the holes. Its third phase loads `tour.iife.js` into a page with `addInitScript` and drives a scripted tour, as a driver would.

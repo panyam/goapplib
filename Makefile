@@ -124,10 +124,12 @@ exercise-worker-state: ## Mission #74 exercise: a stateful service in a Web Work
 	cd $(WORKERSTATE) && pnpm exec esbuild ../../tsappkit/src/wasmhost/worker.ts --bundle --format=iife --outfile=dist/worker.js --log-level=warning
 	cd $(WORKERSTATE) && node run.mjs
 
-exercise-tour: ## Issue #128's browser spec: a tsappkit Tour's holes, panel and off-path exit over a fixture app, in headless Chromium
+exercise-tour: ## Issue #128's browser spec: a tsappkit Tour's holes, panel and off-path exit over a fixture app, plus a scripted tour from dist/tour.iife.js (#363), in headless Chromium
 	cd $(TOUR) && pnpm install --frozen-lockfile
 	mkdir -p $(TOUR)/dist
-	cp $(TOUR)/web/index.html $(TOUR)/dist/
+	cp $(TOUR)/web/index.html $(TOUR)/web/scripted.html $(TOUR)/dist/
+	cd tsappkit && pnpm install --frozen-lockfile && pnpm build
+	cp tsappkit/dist/tour.iife.js $(TOUR)/dist/
 	cd $(TOUR) && pnpm exec esbuild web/main.ts --bundle --format=iife --outfile=dist/main.js --log-level=warning
 	cd $(TOUR) && node run.mjs
 

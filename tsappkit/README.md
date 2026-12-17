@@ -95,6 +95,8 @@ tour.attach(bus);
 tour.start();
 ```
 
+For a browser driver, `scripted: true` hides Next and "Show me" and holds each step until `start(at)` moves it. `@panyam/tsappkit/tour.iife.js` loads Tour into a page with one script and sets `window.tsappkit.Tour`.
+
 See [Guided tours](https://panyam.github.io/goapplib/guide/tour/).
 
 ### Blobs
