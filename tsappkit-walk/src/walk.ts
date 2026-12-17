@@ -68,8 +68,18 @@ export interface WalkOptions {
    * on stage. A recording with `null` records at 1280 by 800.
    */
   viewport?: { width: number; height: number } | null;
-  /** Whether record mode saves a video. Defaults to true. It needs Playwright's ffmpeg. */
+  /**
+   * Whether the walk saves a video. Record mode defaults to true, and live mode to false, so a live run
+   * records only when asked, handed-over time included. It needs Playwright's ffmpeg.
+   */
   video?: boolean;
+  /**
+   * In live mode, leaves the browser open when the walk stops, at `until` or after its last step. The
+   * tour ends and a caption says the page is the person's, naming the step `until` stopped before. The
+   * caption blocks no click. The walk returns once they close the page or the window. Check and record
+   * mode ignore this.
+   */
+  handOver?: boolean;
   /** The guide's title, in record mode. Defaults to "Walkthrough". */
   title?: string;
   /**
@@ -368,7 +378,7 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
   const log = options.log ?? ((line: string) => console.log(line));
   const viewport = options.viewport === undefined ? { width: 1280, height: 800 } : options.viewport;
   const tourScript = options.tourScript ?? defaultTourScript();
-  const video = mode === "record" && options.video !== false;
+  const video = mode === "record" ? options.video !== false : mode === "live" && options.video === true;
   const local = options.local ?? isLocalUrl(options.url);
   mkdirSync(out, { recursive: true });
 
@@ -413,7 +423,9 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
     await Promise.all(others.map((p) => showOn(p, h).catch(() => {})));
     return showOn(page, h);
   };
-  const onLoad = (p: Page) => p.on("load", () => void showOn(p, shownWith).catch(() => {}));
+  // Once the walk hands the browser over, a page load shows nothing: the person is exploring.
+  let handedOver = false;
+  const onLoad = (p: Page) => p.on("load", () => void (handedOver ? undefined : showOn(p, shownWith).catch(() => {})));
   onLoad(page);
   context.on("page", onLoad);
 
@@ -519,7 +531,24 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
         }
       }
     }
-    await page.evaluate(() => ((window as any).__tsappkitWalk as PageSide).end()).catch(() => {});
+    if (mode === "live" && options.handOver) {
+      handedOver = true;
+      const next = at < steps.length ? steps[at] : undefined;
+      const said = next && typeof next.text === "string" ? `: ${next.text}${/[.!?]$/.test(next.text) ? "" : "."}` : ".";
+      const text = next
+        ? `The walk stopped before step ${at + 1}${said} The page is yours: take that step, and close the window when you're done.`
+        : "That was the whole walk. The page is yours: close the window when you're done.";
+      const half: PageStep = { id: "hand-over", text, block: false };
+      await Promise.all(context.pages().map((p) => p.evaluate((h) => ((window as any).__tsappkitWalk as PageSide).show([h as PageStep], 0), half as unknown).catch(() => {})));
+      log(`\n${text}`);
+      await new Promise<void>((done) => {
+        page.once("close", () => done());
+        context.once("close", () => done());
+        browser?.once("disconnected", () => done());
+      });
+    } else {
+      await page.evaluate(() => ((window as any).__tsappkitWalk as PageSide).end()).catch(() => {});
+    }
     if (mode === "record") {
       const entries = result.steps
         .filter((r) => !r.skipped)

@@ -57,6 +57,28 @@ const untilPick = await walk(steps, { ...base, mode: "check", until: "pick", out
 const fromUntil = await walk(steps, { ...base, mode: "check", from: 2, until: 4, out: out + "fromuntil" });
 check("until-stops-before", ids(untilPick) === "intro,load,run" && ids(fromUntil) === "load,run", `until pick: ${ids(untilPick)}; from 2 until 4: ${ids(fromUntil)}`);
 
+// handOver leaves the browser open when a live walk stops, with a caption that blocks nothing, and
+// returns once the person closes the page (#371). Here the exercise reads the caption and closes it.
+let handPage;
+let handCaption = "";
+let closedAt = 0;
+const handSteps = replace("intro", { before: (b) => void (handPage = b.page) });
+const handLog = (line) => {
+  if (!line.includes("The page is yours")) return;
+  setTimeout(async () => {
+    handCaption = await handPage.evaluate(() => {
+      const t = document.querySelector(".tsappkit-tour");
+      return `${document.querySelector(".tsappkit-tour-text")?.textContent} [block ${t?.dataset.tourBlock}]`;
+    });
+    closedAt = Date.now();
+    await handPage.close();
+  }, 300);
+};
+const handed = await walk(handSteps, { ...base, mode: "live", pace: testPace, ask: async () => "", until: "pick", handOver: true, log: handLog, out: out + "handover" });
+const returnedAt = Date.now();
+check("hand-over", ids(handed) === "intro,load,run" && handCaption.startsWith("The walk stopped before step 4: Click F2") && handCaption.endsWith("[block false]") && closedAt > 0 && returnedAt >= closedAt,
+  `steps: ${ids(handed)}; caption: ${handCaption}; returned ${closedAt ? returnedAt - closedAt : "?"} ms after the close`);
+
 // A step for the presenter's own machine runs on a file: URL and is skipped when the run says it's remote.
 const localStep = { id: "local", text: "Open the netlist in your editor.", localOnly: true };
 const here5 = (local) => walk([...upToDetails, localStep], { ...base, mode: "check", from: 5, local, out: out + "local" });
