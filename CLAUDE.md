@@ -26,7 +26,7 @@ Each of these directories has a CLAUDE.md with its own gotchas, loaded when a se
 
 ## Versions and releases
 
-- goapplib, its nested Go modules (`storage` and its backends, `telemetry`) and the four TS packages share the version in `VERSION`. `dsmigrate` has its own version line in `.dagbump.yaml`: oneauth requires it, and goapplib requires oneauth, so one shared unit would make a cycle. PRs don't bump `VERSION`: `make tag-next` bumps all of them at release (`scripts/CLAUDE.md`), and CI checks they agree (`scripts/check-versions.sh`). A release tags each module its `.dagbump.yaml` unit lists as `<dir>/vX.Y.Z` beside `vX.Y.Z`, so a new module needs a line there (#347).
+- goapplib, its nested Go modules (`storage` and its backends, `telemetry`) and the four TS packages share the version in `VERSION`. `dsmigrate` has its own version line in `.dagbump.yaml`: oneauth requires it, and goapplib requires oneauth, so one shared unit would make a cycle. `make tag-next` bumps all of them at release (`scripts/CLAUDE.md`), and CI checks they agree (`scripts/check-versions.sh`). A PR bumps `VERSION` only when CI's `npm-dry-run` asks: the first PR after a release that changes a TS package bumps every version line, as 65e3aa7 did. A release tags each module its `.dagbump.yaml` unit lists as `<dir>/vX.Y.Z` beside `vX.Y.Z`, so a new module needs a line there (#347).
 - A dependency two modules share moves in all of them at once, since an app importing both gets the higher version (oneauth, for one).
 - Run `go get dep@vX` only in modules whose go.mod already lists dep, then `go mod tidy` in each. In a module without it, `go get` raises unrelated indirects (s3 got x/tools and testify in #229).
 - Bumps are patches by default, even for new API. Ask before a minor.
