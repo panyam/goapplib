@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design checks</title>
+<style>
+  body { margin: 0; padding: 24px; font: 15px/1.5 system-ui, sans-serif; background: #f8fafc; color: #0f172a; }
+  h1 { font-size: 20px; margin: 0 0 16px; }
+  .bar { display: flex; gap: 12px; align-items: center; margin-bottom: 16px; }
+  button, label.file { font: inherit; padding: 6px 14px; border: 1px solid #94a3b8; border-radius: 6px; background: #fff; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  #file { display: none; }
+  #loaded { color: #475569; }
+  main { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+  #findings { list-style: none; margin: 0; padding: 0; width: 320px; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; }
+  #findings li { padding: 8px 12px; border-top: 1px solid #e2e8f0; cursor: pointer; }
+  #findings li:first-child { border-top: 0; }
+  #findings li.selected { background: #dbeafe; }
+  #details { width: 320px; min-height: 96px; padding: 12px; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; }
+</style>
+</head>
+<body>
+<h1>Design checks</h1>
+<div class="bar">
+  <label class="file" for="file">Load a netlist</label>
+  <input id="file" type="file" accept=".txt">
+  <button id="run" type="button" disabled>Run checks</button>
+  <span id="loaded">No netlist loaded.</span>
+</div>
+<main>
+  <ul id="findings" hidden></ul>
+  <div id="details">Pick a finding to see its details.</div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
