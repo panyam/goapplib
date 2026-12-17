@@ -11,9 +11,22 @@ export interface PageOptions {
 /** What `show` returns: whether the page had an event source, or why the tour couldn't start. */
 export type ShowResult = { bus: boolean } | { error: string };
 
+/** A rectangle in viewport coordinates, as Playwright's `boundingBox` returns. */
+export interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 /** The page side's API, at `window.__tsappkitWalk`. */
 export interface PageSide {
   show(steps: readonly PageStep[], at: number): ShowResult;
+  /**
+   * Holes the driver needs for the click it's about to make, added to every step's own until the
+   * next call. `reach([])` clears them, and so does `show`.
+   */
+  reach(boxes: readonly Box[]): void;
   end(): void;
 }
 
@@ -33,6 +46,7 @@ export function installPage(opts: PageOptions, win: Window = window): void {
   let tour: any = null;
   let detach: (() => void) | null = null;
   let ours = false;
+  let reach: Box[] = [];
 
   const stop = () => {
     detach?.();
@@ -46,6 +60,7 @@ export function installPage(opts: PageOptions, win: Window = window): void {
   const side: PageSide = {
     show(steps, at) {
       stop();
+      reach = [];
       const Tour = w.tsappkit?.Tour;
       if (typeof Tour !== "function") return { error: "window.tsappkit.Tour is missing, so tour.iife.js didn't load" };
       const doc = w.document;
@@ -62,7 +77,7 @@ export function installPage(opts: PageOptions, win: Window = window): void {
           id: s.id,
           title: s.title,
           text: s.text,
-          target: sels ? () => sels.flatMap((sel) => Array.from(doc.querySelectorAll(sel))) : undefined,
+          target: () => [...(sels ? sels.flatMap((sel) => Array.from(doc.querySelectorAll(sel))) : []), ...reach],
           advanceOn:
             s.advanceOn === undefined
               ? undefined
@@ -82,6 +97,9 @@ export function installPage(opts: PageOptions, win: Window = window): void {
       if (source && typeof source.on === "function" && typeof source.off === "function") detach = tour.attach(source);
       tour.start(at);
       return { bus: detach !== null };
+    },
+    reach(boxes) {
+      reach = boxes.map((b) => ({ x: b.x, y: b.y, width: b.width, height: b.height }));
     },
     end: stop,
   };

@@ -49,9 +49,24 @@ describe("installPage", () => {
     const t = FakeTour.made[0];
     expect(t.opts.scripted).toBe(true);
     expect(t.at).toBe(1);
-    expect(t.steps[0].target).toBeUndefined();
+    expect(t.steps[0].target()).toEqual([]);
     expect(t.steps[1].target()).toEqual(["open-button", "li1", "li2"]);
     expect(t.steps[1].advanceOn).toEqual({ event: "reportOpened" });
+  });
+
+  it("adds the rectangles the driver is about to click to every step's holes, until it clears them", () => {
+    const { side } = fakeWindow();
+    side.show(steps, 0);
+    const box = { x: 10, y: 20, width: 30, height: 40 };
+    side.reach([box]);
+    const [intro, open] = FakeTour.made[0].steps;
+    expect(intro.target()).toEqual([box]);
+    expect(open.target()).toEqual(["open-button", "li1", "li2", box]);
+    side.reach([]);
+    expect(intro.target()).toEqual([]);
+    side.reach([box]);
+    side.show(steps, 1);
+    expect(FakeTour.made[1].steps[0].target()).toEqual([]);
   });
 
   it("matches an equals against the payload's fields, nested ones too", () => {

@@ -43,14 +43,16 @@ const reload = {
 };
 
 const checked = await walk([...steps, reload], { ...base, mode: "check", out: out + "check" });
-check("check-mode-passes", ids(checked) === "intro,load,run,pick,details,reload", `steps: ${ids(checked)}`);
+check("check-mode-passes", ids(checked) === "intro,load,run,pick,details,clear,reload", `steps: ${ids(checked)}`);
 
-const from = await walk(steps, { ...base, mode: "check", from: 5, out: out + "from" });
+// Clear needs the findings an earlier step makes, so the runs that start at step 5 stop before it.
+const upToDetails = steps.filter((s) => s.id !== "clear");
+const from = await walk(upToDetails, { ...base, mode: "check", from: 5, out: out + "from" });
 check("from-starts-there", ids(from) === "details", `steps: ${ids(from)}`);
 
 // A step for the presenter's own machine runs on a file: URL and is skipped when the run says it's remote.
 const localStep = { id: "local", text: "Open the netlist in your editor.", localOnly: true };
-const here5 = (local) => walk([...steps, localStep], { ...base, mode: "check", from: 5, local, out: out + "local" });
+const here5 = (local) => walk([...upToDetails, localStep], { ...base, mode: "check", from: 5, local, out: out + "local" });
 const [onLocal, onRemote] = [await here5(undefined), await here5(false)];
 const shown = (r) => r.steps.map((s) => (s.skipped ? `${s.id} skipped` : s.id)).join(",");
 check("local-only-steps", shown(onLocal) === "details,local" && shown(onRemote) === "details,local skipped", `local: ${shown(onLocal)}; remote: ${shown(onRemote)}`);
@@ -71,14 +73,17 @@ const guide = recorded.guide && existsSync(recorded.guide) ? readFileSync(record
 const pictures = [...guide.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)].map((m) => m[1]);
 const onDisk = pictures.filter((p) => existsSync(out + "record/" + decodeURI(p))).length;
 const clickShots = [...guide.matchAll(/!\[Where to click\]/g)].length;
-check("record-writes-guide", guide.startsWith("# Design checks") && pictures.length === 7 && clickShots === 2 && onDisk === 7,
+check("record-writes-guide", guide.startsWith("# Design checks") && pictures.length === 9 && clickShots === 3 && onDisk === 9,
   `${pictures.length} picture(s) in guide.md, ${clickShots} of them click shots, ${onDisk} on disk`);
 check("record-draws-pointer", seen.pointer === true, `pointer on the page: ${seen.pointer}`);
 check("scripted-panel", seen.buttons?.join() === "close", `panel buttons: ${seen.buttons?.join(", ")}`);
 
-// The run step spotlights the details pane and clicks Run checks, which the overlay covers.
-const blocked = await failure(walk(replace("run", { target: "#details" }), { ...base, mode: "check", out: out + "blocked" }));
-check("click-outside-spotlight-fails", blocked.step === "run" && blocked.message.includes("the tour's overlay covers #run"), blocked.message.split("\n")[0]);
+// The run step spotlights the details pane and clicks Run checks outside it. b.click opens a hole
+// where it clicks, so the click reaches the page. A raw page.click doesn't, and still fails.
+const outside = await walk(replace("run", { target: "#details" }), { ...base, mode: "check", out: out + "outside" });
+check("driver-click-outside-spotlight", ids(outside) === "intro,load,run,pick,details,clear", `steps: ${ids(outside)}`);
+const blocked = await failure(walk(replace("run", { target: "#details", click: undefined, run: (b) => b.page.click("#run", { timeout: 1500 }) }), { ...base, mode: "check", out: out + "blocked" }));
+check("raw-click-outside-spotlight-fails", blocked.step === "run" && blocked.message.includes("Timeout 1500ms"), blocked.message.split("\n")[0]);
 
 const silent = await failure(walk(replace("run", { advanceOn: "neverHappens", timeout: 1500 }), { ...base, mode: "check", out: out + "silent" }));
 check("missing-event-fails", silent.step === "run" && silent.message.includes("no neverHappens within 1.5s") && existsSync(silent.screenshot ?? ""), silent.message);

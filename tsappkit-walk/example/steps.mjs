@@ -1,5 +1,6 @@
 // The example walkthrough's steps, one of each kind. A caption-only step talks. A driver-only step
-// acts where Tour can't point, here a file dialog. A page step spotlights what it clicks.
+// acts where Tour can't point, here a file dialog. A page step spotlights what it clicks. The last
+// step clicks a button with no id, found by its role and name, outside what it spotlights.
 import { fileURLToPath } from "node:url";
 
 const netlist = fileURLToPath(new URL("./netlist.txt", import.meta.url));
@@ -38,5 +39,13 @@ export const steps = [
     text: "Its details say what to fix.",
     target: "#details",
     notes: "That's the whole loop: load, check, read.",
+  },
+  {
+    id: "clear",
+    text: "Clear the findings to start again.",
+    target: "#findings",
+    notes: "Clear has no id. The step finds it by role and name, and the click reaches it outside the spotlight.",
+    run: (b) => b.click(b.page.getByRole("button", { name: "Clear" })),
+    advanceOn: "findingsCleared",
   },
 ];

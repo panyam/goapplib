@@ -2,9 +2,9 @@ import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline/promises";
-import { chromium, type LaunchOptions, type Page } from "playwright-core";
+import { chromium, type LaunchOptions, type Locator, type Page } from "playwright-core";
 import { guideMarkdown } from "./guide";
-import { installPage, type PageSide, type ShowResult } from "./page";
+import { installPage, type Box, type PageSide, type ShowResult } from "./page";
 import { readingTime, testPace, viewerPace, type Pace } from "./pace";
 import { eventName, pageHalves, type Browse, type PageStep, type Step } from "./step";
 
@@ -122,8 +122,6 @@ function defaultTourScript(): string {
   }
 }
 
-type Box = { x: number; y: number; width: number; height: number };
-
 // Outlines a box on the page, runs `shoot`, and removes the outline.
 async function outlined(page: Page, box: Box, shoot: () => Promise<unknown>): Promise<void> {
   await page.evaluate((b) => {
@@ -139,30 +137,46 @@ async function outlined(page: Page, box: Box, shoot: () => Promise<unknown>): Pr
   }
 }
 
+// What a click names, for error messages: the selector, or Playwright's description of the locator.
+const describe = (t: string | Locator) => (typeof t === "string" ? t : String(t));
+
+// Waits two frames on the page, so the tour has measured holes changed since the last one.
+const frames = (page: Page) => page.evaluate(() => new Promise<void>((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok()))));
+
+const reach = (page: Page, boxes: Box[]) =>
+  page.evaluate((bs) => ((window as any).__tsappkitWalk as PageSide | undefined)?.reach(bs), boxes);
+
 // beforeClick runs with the target's box once the pointer is on it, just before the click.
 function browse(page: Page, pace: Pace, log: (line: string) => void, beforeClick?: (box: Box) => Promise<void>): Browse {
   const b: Browse = {
     page,
     pace,
-    async click(selector) {
-      const el = page.locator(selector).first();
+    async click(target) {
+      const el = (typeof target === "string" ? page.locator(target) : target).first();
       await el.scrollIntoViewIfNeeded({ timeout: 10_000 });
       const box = await el.boundingBox();
       if (box) await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: Math.max(1, pace.moveSteps) });
       if (box && beforeClick) await beforeClick(box);
+      // The driver's own click always reaches the page: a hole opens where it clicks, and closes after.
+      if (box) {
+        await reach(page, [box]);
+        await frames(page);
+      }
       try {
         await el.click({ timeout: 10_000 });
       } catch (e) {
         // Playwright puts the cause deep in its call log, under a first line that says only "Timeout".
         const log = e instanceof Error ? e.message : "";
         if (/tsappkit-tour[\s\S]*intercepts pointer events/.test(log)) {
-          throw new Error(`the tour's overlay covers ${selector}, so the click can't reach it: put it in the step's target`);
+          throw new Error(`the tour's overlay covers ${describe(target)}, so the click can't reach it`);
         }
         throw e;
+      } finally {
+        if (box) await reach(page, []).catch(() => {});
       }
     },
-    async type(selector, text) {
-      await b.click(selector);
+    async type(target, text) {
+      await b.click(target);
       await page.keyboard.type(text, { delay: pace.typeDelay });
     },
     async press(key) {

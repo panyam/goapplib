@@ -1,4 +1,4 @@
-import type { Page } from "playwright-core";
+import type { Locator, Page } from "playwright-core";
 import type { Pace } from "./pace";
 
 /** Plain data: what JSON can carry into the page. */
@@ -39,10 +39,15 @@ export interface PageStep {
 export interface Browse {
   readonly page: Page;
   readonly pace: Pace;
-  /** Moves the pointer to the first element `selector` matches and clicks it, as a reader would. */
-  click(selector: string): Promise<void>;
-  /** Clicks the field and types into it, one key at a time. */
-  type(selector: string, text: string): Promise<void>;
+  /**
+   * Moves the pointer to the first element a CSS selector or a Playwright locator matches, and clicks
+   * it, as a reader would. The click reaches the page whatever the step spotlights: the walk opens a
+   * hole in the tour's overlay where it clicks, and closes it after. A locator finds an element by
+   * role or text, such as `b.page.getByRole("button", { name: "Clear" })`.
+   */
+  click(target: string | Locator): Promise<void>;
+  /** Clicks the field, as `click` does, and types into it one key at a time. */
+  type(target: string | Locator, text: string): Promise<void>;
   /** Presses a key, such as "Enter". */
   press(key: string): Promise<void>;
   /**
