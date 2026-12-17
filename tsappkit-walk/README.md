@@ -6,7 +6,7 @@ Walk a web app in a real browser from a script. Playwright does each step's acti
 npm install -D @panyam/tsappkit-walk @panyam/tsappkit playwright-core
 ```
 
-It runs in Node. It needs `playwright-core` with a Chromium, and `@panyam/tsappkit` 0.8.39 or later for `tour.iife.js`. The app needn't bundle tsappkit, because the walk injects the tour into each page. It shares one version with tsappkit and goapplib, so `@panyam/tsappkit-walk@0.8.41` goes with `@panyam/tsappkit@0.8.41` and goapplib `v0.8.41`.
+It runs in Node. It needs `playwright-core` with a Chromium, and `@panyam/tsappkit` 0.8.39 or later for `tour.iife.js`. The app needn't bundle tsappkit, because the walk injects the tour into each page. It shares one version with tsappkit and goapplib, so `@panyam/tsappkit-walk@0.8.42` goes with `@panyam/tsappkit@0.8.42` and goapplib `v0.8.42`.
 
 ## A walkthrough
 
