@@ -2,7 +2,7 @@
 // jsdom has no layout, so what needs one lives here: a click in a hole reaches its target and one
 // outside reaches nothing, wheel input is blocked outside the holes, a hole follows a target that
 // moves, a step over several rows cuts a hole for each, and the panel stays clear of the holes at
-// 1200 and 400 px.
+// 1200 and 400 px. A third phase drives a scripted tour loaded from dist/tour.iife.js (#363).
 //
 // Checks still waiting on a ticket are listed in `pending`: their failure is reported but doesn't
 // fail the run, and their passing does (XPASS), as in the other exercises. `make exercise-tour`
@@ -15,6 +15,8 @@ const pending = {};
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const url = pathToFileURL(here("./dist/index.html")).href;
+const scriptedUrl = pathToFileURL(here("./dist/scripted.html")).href;
+const iife = here("./dist/tour.iife.js");
 const shots = here("./dist/screenshots/");
 mkdirSync(shots, { recursive: true });
 
@@ -156,6 +158,57 @@ async function narrow(browser) {
   await page.close();
 }
 
+// A browser driver's view (#363): a page that doesn't bundle tsappkit gets dist/tour.iife.js through
+// addInitScript, the driver acts on the page itself, and onAdvance reaches Node through
+// exposeFunction. The tour holds each step until the driver calls start(at + 1).
+async function scripted(browser) {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  const advanced = [];
+  await page.exposeFunction("reportAdvance", (id, at) => advanced.push(`${id}@${at}`));
+  await page.addInitScript({ path: iife });
+  await page.goto(scriptedUrl);
+  const loaded = await page.evaluate(() => ({ tour: typeof window.tsappkit?.Tour, scripts: document.scripts.length }));
+  check("iife-loads", loaded.tour === "function" && loaded.scripts === 1, `window.tsappkit.Tour is a ${loaded.tour}, page has ${loaded.scripts} script(s)`);
+
+  const start = (at) =>
+    page.evaluate((at) => {
+      window.tour = new tsappkit.Tour(
+        [
+          { id: "open", text: "Open the report.", target: () => document.querySelector("#open"), advanceOn: { event: "reportOpened" }, doItForMe: () => {} },
+          { id: "read", text: "Here are the findings.", target: () => document.querySelector("#report") },
+        ],
+        { scripted: true, onAdvance: (s, i) => window.reportAdvance(s.id, i) },
+      );
+      tour.start(at);
+    }, at);
+  await start(0);
+  await frames(page);
+  const buttons = await page.evaluate(() => ["next", "showme", "close"].filter((c) => document.querySelector(`.tsappkit-tour-${c}`)));
+  check("scripted-hides-buttons", buttons.join() === "close", `panel buttons: ${buttons.join(", ")}`);
+  await page.screenshot({ path: shots + "scripted-1-open.png" });
+
+  const open = await center(page, "#open");
+  await page.mouse.click(open.x, open.y);
+  await page.waitForFunction(() => window.app.opened === 1, null, { timeout: 2000 }).catch(() => {});
+  const stepNow = () => page.evaluate(() => document.querySelector(".tsappkit-tour")?.dataset.tourStep);
+  const held = await stepNow();
+  check("scripted-holds-step", advanced.join() === "open@0" && held === "open", `onAdvance saw ${advanced.join() || "nothing"}, tour on ${held}`);
+
+  await page.evaluate(() => tour.start(tour.index + 1));
+  await frames(page);
+  const moved = await stepNow();
+  check("scripted-start-moves-on", moved === "read" && (await hit(page, open.x, open.y)) === "dim", `tour on ${moved}`);
+  await page.screenshot({ path: shots + "scripted-2-read.png" });
+
+  // A navigation drops the overlay, and addInitScript runs again on the new page, so the driver
+  // starts the tour at the same step once more.
+  await page.reload();
+  await start(1);
+  await frames(page);
+  check("iife-after-reload", (await stepNow()) === "read", `after a reload, tour on ${await stepNow()}`);
+  await page.close();
+}
+
 // CI sets CHROME_PATH to the runner's Chrome (panyam/ci-actions setup-browser). Locally it's unset,
 // so Playwright's own Chromium runs.
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
@@ -163,7 +216,7 @@ console.log(`browser ${browser.version()} from ${process.env.CHROME_PATH || "pla
 try {
   // A phase that throws (a step that never came, so its button never showed) is a failed check
   // rather than a crash, so the checks before it still print.
-  for (const [name, phase] of [["wide", wide], ["narrow", narrow]]) {
+  for (const [name, phase] of [["wide", wide], ["narrow", narrow], ["scripted", scripted]]) {
     await phase(browser).catch((e) => check(`${name}-ran`, false, String(e.message).split("\n")[0]));
   }
 } finally {

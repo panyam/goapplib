@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>tour exercise: scripted</title>
+<style>
+  body { margin: 0; padding: 16px; font: 15px/1.5 system-ui, sans-serif; background: #f8fafc; color: #0f172a; }
+  button { font: inherit; padding: 6px 14px; }
+  #report { margin-top: 16px; width: 320px; height: 120px; background: #fff; border: 1px solid #cbd5e1; padding: 8px; }
+</style>
+</head>
+<body>
+<!-- No tsappkit here: run.mjs injects dist/tour.iife.js with addInitScript, as a browser driver would. -->
+<button id="open" type="button">Open the report</button>
+<div id="report" hidden>Report: 3 findings.</div>
+<script>
+  window.app = { opened: 0 };
+  document.querySelector("#open").addEventListener("click", () => {
+    app.opened++;
+    document.querySelector("#report").hidden = false;
+    window.tour?.notify("reportOpened");
+  });
+</script>
+</body>
+</html>
