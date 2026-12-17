@@ -1,6 +1,6 @@
 import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { basename, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { chromium, type Browser, type BrowserContext, type BrowserContextOptions, type LaunchOptions, type Locator, type Page } from "playwright-core";
 import { guideMarkdown } from "./guide";
@@ -287,8 +287,24 @@ function browse(page: Page, pace: Pace, log: (line: string) => void, beforeClick
       }
       log(`    ${label} after ${secs(Date.now() - t0)}`);
     },
-    async pickFiles(selector, paths) {
-      await page.setInputFiles(selector, typeof paths === "string" ? paths : [...paths]);
+    async pickFiles(selector, paths, opts) {
+      const list = typeof paths === "string" ? [paths] : [...paths];
+      if (opts?.show) {
+        const names = list.map((p) => basename(p));
+        const from = opts.from ?? (list.length ? basename(dirname(resolve(list[0]))) : "");
+        await page.evaluate(({ names, from }) => ((window as any).__tsappkitWalk as PageSide).files(names, from), { names, from });
+        await sleep(readingTime(pace, [from, ...names].join(" ")));
+        // The pointer clicks the dialog's Open button. The dialog sits above the overlay, so the
+        // click lands on it and nothing else.
+        const box = await page.locator(".tsappkit-walk-files-open").boundingBox();
+        if (box) {
+          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: Math.max(1, pace.moveSteps) });
+          await page.mouse.down();
+          await page.mouse.up();
+        }
+        await page.evaluate(() => ((window as any).__tsappkitWalk as PageSide).closeFiles());
+      }
+      await page.setInputFiles(selector, list);
     },
   };
   return b;
