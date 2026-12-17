@@ -288,9 +288,11 @@ export class Tour<E extends object = Record<string, any>> {
     if (this.resolve().elements.some((el) => path.includes(el))) this.seen({ kind: "dom", type: e.type });
   };
 
+  // Esc ends any tour. An unscripted tour keeps the key from the page, so a reader's Esc only leaves
+  // the tour. A scripted tour's driver sends the app its keys, so the key goes on (#373).
   private readonly onKey = (e: KeyboardEvent): void => {
     if (e.key !== "Escape") return;
-    e.stopPropagation();
+    if (!this.options.scripted) e.stopPropagation();
     this.end("cancelled");
   };
 
