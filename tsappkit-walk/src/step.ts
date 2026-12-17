@@ -48,7 +48,13 @@ export interface PageStep {
 
 /** What a step's `before` and `run` act through, at the walk's pace. */
 export interface Browse {
+  /** The tab the walk opened. Every open tab in its context shows the live step. */
   readonly page: Page;
+  /**
+   * The same actions on another tab, such as one a step opened: `b.on(docs).click("#back")`. Its
+   * clicks get the pointer, the hole in the overlay and record mode's click shots, as on `page`.
+   */
+  on(page: Page): Browse;
   readonly pace: Pace;
   /**
    * Moves the pointer to the first element a CSS selector or a Playwright locator matches, and clicks

@@ -167,6 +167,24 @@ const remote = await walk([{ id: "first", text: "First.", before: (b) => (livePa
 check("remote-text", captions.join(" | ") === "First. | Ask someone with the repo to open the netlist. | After." && shown(remote) === "first,local skipped,after",
   `captions: ${captions.join(" | ")}; steps: ${shown(remote)}`);
 
+// A step that opens a second tab: the tour shows the step there too, and b.on drives it.
+let docsSeen = {};
+const docsStep = {
+  id: "docs",
+  text: "The docs open in a new tab.",
+  target: "#nets",
+  run: async (b) => {
+    const [docs] = await Promise.all([b.page.context().waitForEvent("page"), b.click("a.docs")]);
+    await docs.waitForLoadState();
+    const step = () => docs.evaluate(() => document.querySelector(".tsappkit-tour")?.dataset.tourStep);
+    await b.until(async () => (await step()) === "docs", "the caption on the docs tab", 5000);
+    await b.on(docs).click(docs.getByRole("button", { name: "Mark as read" }));
+    docsSeen = { step: await step(), button: await docs.locator("body > button").textContent() };
+  },
+};
+await walk([steps[0], docsStep], { ...base, mode: "check", out: out + "tabs" });
+check("second-tab", docsSeen.step === "docs" && docsSeen.button === "Read", `on the docs tab: ${JSON.stringify(docsSeen)}`);
+
 const silent = await failure(walk(replace("run", { advanceOn: "neverHappens", timeout: 1500 }), { ...base, mode: "check", out: out + "silent" }));
 check("missing-event-fails", silent.step === "run" && silent.message.includes("no neverHappens within 1.5s") && existsSync(silent.screenshot ?? ""), silent.message);
 

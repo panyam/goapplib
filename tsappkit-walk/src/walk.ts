@@ -218,17 +218,20 @@ function follow(page: Page, locate: LocateTarget): () => void {
   };
 }
 
-// beforeClick runs with the target's box once the pointer is on it, just before the click.
-function browse(page: Page, pace: Pace, log: (line: string) => void, beforeClick?: (box: Box) => Promise<void>): Browse {
+// beforeClick runs with the page and the target's box once the pointer is on it, just before the click.
+function browse(page: Page, pace: Pace, log: (line: string) => void, beforeClick?: (page: Page, box: Box) => Promise<void>): Browse {
   const b: Browse = {
     page,
     pace,
+    on(other) {
+      return browse(other, pace, log, beforeClick);
+    },
     async click(target) {
       const el = (typeof target === "string" ? page.locator(target) : target).first();
       await el.scrollIntoViewIfNeeded({ timeout: 10_000 });
       const box = await el.boundingBox();
       if (box) await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: Math.max(1, pace.moveSteps) });
-      if (box && beforeClick) await beforeClick(box);
+      if (box && beforeClick) await beforeClick(page, box);
       // The driver's own click always reaches the page: a hole opens where it clicks, and closes after.
       if (box) {
         await reach(page, [box]);
@@ -325,16 +328,28 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
   const result: WalkResult = { steps: [] };
 
   let waiting: { at: number; done: () => void } | null = null;
-  await page.exposeFunction("__tsappkitWalkAdvanced", (_id: string, i: number) => {
+  // Set on the context, so a tab a step opens gets the tour and reports to Node as the first does.
+  await context.exposeFunction("__tsappkitWalkAdvanced", (_id: string, i: number) => {
     if (waiting && waiting.at === i) waiting.done();
   });
-  await page.exposeFunction("__tsappkitWalkEnded", (reason: string, id: string) => log(`    the tour on ${id} ended on the page (${reason}); the next step shows it again`));
-  await page.addInitScript({ path: tourScript });
-  await page.addInitScript(installPage, { bus, pointer: mode !== "check" });
+  await context.exposeFunction("__tsappkitWalkEnded", (reason: string, id: string) => log(`    the tour on ${id} ended on the page (${reason}); the next step shows it again`));
+  await context.addInitScript({ path: tourScript });
+  await context.addInitScript(installPage, { bus, pointer: mode !== "check" });
 
-  const show = (h: readonly PageStep[] = halves) =>
-    page.evaluate(({ h, i }) => ((window as any).__tsappkitWalk as PageSide).show(h as PageStep[], i), { h: h as unknown, i: at }) as Promise<ShowResult>;
-  page.on("load", () => void show().catch(() => {}));
+  const showOn = (p: Page, h: readonly PageStep[]) =>
+    p.evaluate(({ h, i }) => ((window as any).__tsappkitWalk as PageSide).show(h as PageStep[], i), { h: h as unknown, i: at }) as Promise<ShowResult>;
+  // Every open tab shows the step, so the caption is on whichever one the presenter has in front.
+  // The first tab's answer says whether the tour started and whether it found the event source.
+  let shownWith: readonly PageStep[] = halves;
+  const show = async (h: readonly PageStep[] = halves) => {
+    shownWith = h;
+    const others = context.pages().filter((p) => p !== page);
+    await Promise.all(others.map((p) => showOn(p, h).catch(() => {})));
+    return showOn(page, h);
+  };
+  const onLoad = (p: Page) => p.on("load", () => void showOn(p, shownWith).catch(() => {}));
+  onLoad(page);
+  context.on("page", onLoad);
 
   const pad = String(steps.length).length;
   const shot = (prefix: string, s: Step, i: number) => join(out, `${prefix}${String(i + 1).padStart(pad, "0")}-${s.id}.png`);
@@ -359,9 +374,9 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
       for (;;) {
         const clicks: string[] = [];
         // Record mode shoots each click with its target outlined, for a guide that shows where to click.
-        const clickShot = async (box: Box) => {
+        const clickShot = async (p: Page, box: Box) => {
           const path = shot("", step, at).replace(/\.png$/, `-click${clicks.length + 1}.png`);
-          await outlined(page, box, () => page.screenshot({ path }));
+          await outlined(p, box, () => p.screenshot({ path }));
           clicks.push(path);
         };
         const b = browse(page, pace, log, mode === "record" ? clickShot : undefined);
