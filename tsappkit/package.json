@@ -22,6 +22,7 @@
       "require": "./dist/wasmhost/index.js"
     },
     "./wasmhost/worker.js": "./dist/wasmhost/worker.js",
+    "./tour.iife.js": "./dist/tour.iife.js",
     "./styles/*": "./styles/*",
     "./dist/*": "./dist/*"
   },
