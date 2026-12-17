@@ -2,7 +2,7 @@ import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline/promises";
-import { chromium, type LaunchOptions, type Locator, type Page } from "playwright-core";
+import { chromium, type Browser, type BrowserContext, type BrowserContextOptions, type LaunchOptions, type Locator, type Page } from "playwright-core";
 import { guideMarkdown } from "./guide";
 import { installPage, type Box, type PageSide, type ShowResult } from "./page";
 import { readingTime, testPace, viewerPace, type Pace } from "./pace";
@@ -42,10 +42,27 @@ export interface WalkOptions {
    * `isLocalUrl(url)`.
    */
   local?: boolean;
-  /** Passed to Playwright's `chromium.launch`. `headless` defaults to true in check mode only. */
+  /**
+   * Passed to Playwright's `chromium.launch`. `headless` defaults to true in check mode only.
+   * `channel: "chrome"` runs the installed Google Chrome rather than Playwright's Chromium.
+   */
   launch?: LaunchOptions;
-  /** Defaults to 1280 by 800. */
-  viewport?: { width: number; height: number };
+  /**
+   * A browser profile directory to keep between walks, so a sign-in made once (by hand, or by an
+   * earlier walk) is still there. The walk then opens the profile with Playwright's
+   * `launchPersistentContext`. Two walks can't use one profile at once.
+   */
+  userDataDir?: string;
+  /**
+   * Passed to the browser context, after the walk's own viewport and video settings, so it wins. A
+   * saved sign-in goes here as `storageState`.
+   */
+  context?: BrowserContextOptions;
+  /**
+   * Defaults to 1280 by 800. `null` lets the page follow the window, for a presenter who resizes it
+   * on stage. A recording with `null` records at 1280 by 800.
+   */
+  viewport?: { width: number; height: number } | null;
   /** Whether record mode saves a video. Defaults to true. It needs Playwright's ffmpeg. */
   video?: boolean;
   /** The guide's title, in record mode. Defaults to "Walkthrough". */
@@ -258,15 +275,27 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
   const out = options.out ?? "walk-out";
   const bus = options.bus ?? "appBus";
   const log = options.log ?? ((line: string) => console.log(line));
-  const viewport = options.viewport ?? { width: 1280, height: 800 };
+  const viewport = options.viewport === undefined ? { width: 1280, height: 800 } : options.viewport;
   const tourScript = options.tourScript ?? defaultTourScript();
   const video = mode === "record" && options.video !== false;
   const local = options.local ?? isLocalUrl(options.url);
   mkdirSync(out, { recursive: true });
 
-  const browser = await chromium.launch({ headless: mode === "check", ...options.launch });
-  const context = await browser.newContext({ viewport, recordVideo: video ? { dir: join(out, ".video"), size: viewport } : undefined });
-  const page = await context.newPage();
+  const contextOptions: BrowserContextOptions = {
+    viewport,
+    recordVideo: video ? { dir: join(out, ".video"), size: viewport ?? { width: 1280, height: 800 } } : undefined,
+    ...options.context,
+  };
+  const launch: LaunchOptions = { headless: mode === "check", ...options.launch };
+  let browser: Browser | null = null;
+  let context: BrowserContext;
+  if (options.userDataDir) context = await chromium.launchPersistentContext(options.userDataDir, { ...launch, ...contextOptions });
+  else {
+    browser = await chromium.launch(launch);
+    context = await browser.newContext(contextOptions);
+  }
+  // A persistent context opens with a page of its own.
+  const page = context.pages()[0] ?? (await context.newPage());
   const rl = mode === "live" ? createInterface({ input: process.stdin, output: process.stdout }) : null;
   const result: WalkResult = { steps: [] };
 
@@ -370,7 +399,7 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
       renameSync(recorded, result.video);
     }
     if (video) rmSync(join(out, ".video"), { recursive: true, force: true });
-    await browser.close();
+    await browser?.close();
   }
   return result;
 }

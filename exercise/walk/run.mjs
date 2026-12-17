@@ -100,6 +100,21 @@ const located = await walk(replace("clear", {
 }), { ...base, mode: "check", out: out + "located" });
 check("located-target", ids(located) === "intro,load,run,pick,details,clear", `steps: ${ids(located)}`);
 
+// A profile kept between walks: the first walk signs in, and the second still is.
+const profile = out + "profile";
+const signIn = { id: "sign-in", text: "Sign in.", run: (b) => b.page.evaluate(() => localStorage.setItem("signedIn", "ada")) };
+let signedIn = null;
+const look = { id: "look", text: "Still signed in.", before: async (b) => (signedIn = await b.page.evaluate(() => localStorage.getItem("signedIn"))) };
+await walk([signIn], { ...base, mode: "check", userDataDir: profile, out: out + "profile1" });
+await walk([look], { ...base, mode: "check", userDataDir: profile, out: out + "profile2" });
+check("saved-sign-in", signedIn === "ada", `signed in on the second walk: ${signedIn}`);
+
+// context reaches the browser context, and viewport null lets the page follow the window.
+let seenCtx = {};
+const ctxStep = { id: "ctx", text: "", before: async (b) => (seenCtx = { lang: await b.page.evaluate(() => navigator.language), viewport: b.page.viewportSize() }) };
+await walk([ctxStep], { ...base, mode: "check", viewport: null, context: { locale: "fr-FR" }, out: out + "ctx" });
+check("context-options", seenCtx.lang === "fr-FR" && seenCtx.viewport === null, `language ${seenCtx.lang}, viewport ${JSON.stringify(seenCtx.viewport)}`);
+
 const silent = await failure(walk(replace("run", { advanceOn: "neverHappens", timeout: 1500 }), { ...base, mode: "check", out: out + "silent" }));
 check("missing-event-fails", silent.step === "run" && silent.message.includes("no neverHappens within 1.5s") && existsSync(silent.screenshot ?? ""), silent.message);
 
