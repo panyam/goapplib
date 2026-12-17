@@ -1,8 +1,8 @@
-import type { Step } from "./step";
 
 /** One step in the guide. Paths are relative to the guide. */
 export interface GuideEntry {
-  step: Step;
+  /** The caption and title as the walk showed them, and the presenter's notes. */
+  step: { id?: string; text: string; title?: string; notes?: string };
   /** Shots taken just before each click, with the click's target outlined. */
   clicks?: readonly string[];
   /** The page after the step. */

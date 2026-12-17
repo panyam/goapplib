@@ -77,8 +77,18 @@ export interface Browse {
  */
 export type LocateTarget = (page: Page) => Locator | readonly Locator[];
 
-/** One step of a walk: the page's half, and what the driver does in Node. */
-export interface Step extends Omit<PageStep, "target" | "located"> {
+/**
+ * One step of a walk: the page's half, and what the driver does in Node. `F` is what `before`
+ * returns, which `text` and `title` may be functions of.
+ */
+export interface Step<F = any> extends Omit<PageStep, "target" | "located" | "text" | "title"> {
+  /**
+   * The caption on the page. A function of what `before` returned picks the caption from what the
+   * page holds: `text: (n) => (n ? "This server already holds designs." : "An empty server.")`.
+   */
+  text: string | ((found: Awaited<F>) => string);
+  /** Shown above the caption, and the step's heading in the guide. A function, as for `text`. */
+  title?: string | ((found: Awaited<F>) => string);
   /**
    * What the tour spotlights: a CSS selector, a list of them, or a function of the page that returns
    * Playwright locators (see `LocateTarget`). Clicks the step makes with `b.click` reach the page
@@ -87,8 +97,11 @@ export interface Step extends Omit<PageStep, "target" | "located"> {
   target?: string | readonly string[] | LocateTarget;
   /** The presenter's talking points, printed in the terminal and written in the guide. */
   notes?: string;
-  /** Runs before the caption goes up, such as to set up what the caption is about. */
-  before?: (b: Browse) => unknown | Promise<unknown>;
+  /**
+   * Runs before the caption goes up, such as to set up what the caption is about. What it returns
+   * goes to `text` and `title` when they are functions.
+   */
+  before?: (b: Browse) => F | Promise<F>;
   /** The step's action. A step without one, or without `click`, only shows its caption. */
   run?: (b: Browse) => unknown | Promise<unknown>;
   /**
@@ -101,6 +114,11 @@ export interface Step extends Omit<PageStep, "target" | "located"> {
    * opens a local file. A walk whose `local` is false skips it, and the guide leaves it out.
    */
   localOnly?: boolean;
+  /**
+   * For a `localOnly` step, the caption a remote run shows in its place, such as "Try this on your
+   * own laptop". The step's `before` and `run` don't run, and the guide leaves it out.
+   */
+  remoteText?: string;
   /** How long to wait for `advanceOn` after `run`, in ms. 30 s by default. */
   timeout?: number;
 }
@@ -108,12 +126,16 @@ export interface Step extends Omit<PageStep, "target" | "located"> {
 /**
  * The page's half of a step, checked: a function in it can't reach the page, so one throws here,
  * naming the step and the field. A step with `click` and no `target` gets its click as the target.
+ * A `text` or `title` that is a function comes out as "" and absent: the walk calls it after
+ * `before` and shows what it returns.
  */
 export function pageHalf(step: Step): PageStep {
   const where = `step ${JSON.stringify(step.id)}`;
   if (typeof step.id !== "string" || !step.id) throw new Error(`a step needs a string id, got ${JSON.stringify(step.id)}`);
-  if (typeof step.text !== "string") throw new Error(`${where}: text must be a string`);
-  if (step.title !== undefined && typeof step.title !== "string") throw new Error(`${where}: title must be a string`);
+  const caption = (v: unknown) => typeof v === "string" || typeof v === "function";
+  if (!caption(step.text)) throw new Error(`${where}: text must be a string or a function of what before returned`);
+  if (step.title !== undefined && !caption(step.title)) throw new Error(`${where}: title must be a string or a function of what before returned`);
+  if (step.remoteText !== undefined && (typeof step.remoteText !== "string" || !step.localOnly)) throw new Error(`${where}: remoteText needs localOnly, and must be a string`);
   const adv = step.advanceOn as unknown;
   if (adv !== undefined && typeof adv !== "string") {
     const a = adv as { event?: unknown; equals?: unknown; [k: string]: unknown };
@@ -132,8 +154,9 @@ export function pageHalf(step: Step): PageStep {
     throw new Error(`${where}: target must be a CSS selector, a list of them, or a function of the page`);
   }
   if (step.block !== undefined && typeof step.block !== "boolean") throw new Error(`${where}: block must be true or false`);
-  const half: PageStep = { id: step.id, text: step.text };
-  if (step.title !== undefined) half.title = step.title;
+  // A caption that's a function of before's result is filled in by the walk once before has run.
+  const half: PageStep = { id: step.id, text: typeof step.text === "string" ? step.text : "" };
+  if (typeof step.title === "string") half.title = step.title;
   if (typeof target === "function") half.located = true;
   else if (target !== undefined) half.target = typeof target === "string" ? target : [...(target as readonly string[])];
   if (step.block !== undefined) half.block = step.block;

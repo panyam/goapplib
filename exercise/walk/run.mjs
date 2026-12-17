@@ -141,6 +141,32 @@ check("live-failure-retry-and-skip",
     && answers.length === 3 && answers.at(-1) === "Step 4 needs a hand: no neverHappens within 0.5s [block false]",
   `tries ${tries}, steps ${ids(live)}, pick ${JSON.stringify(pick)}, asked on: ${answers.join(" | ")}`);
 
+// A caption chosen in before: the intro counts the findings, and the page and the result show the
+// caption for none. The recorded guide uses it too.
+const onPage = (b) => b.page.evaluate(() => document.querySelector(".tsappkit-tour-text")?.textContent);
+let introShown = "";
+const counted = replace("intro", {
+  before: (b) => b.page.locator("#findings li").count(),
+  text: (n) => (n ? `This report already lists ${n} findings.` : "An empty report: no netlist yet."),
+  run: async (b) => (introShown = await onPage(b)),
+});
+const chosen = await walk(counted, { ...base, mode: "record", pace: testPace, video: false, out: out + "chosen" });
+const chosenGuide = chosen.guide ? readFileSync(chosen.guide, "utf8") : "";
+check("caption-from-before",
+  introShown === "An empty report: no netlist yet." && chosen.steps[0].text === introShown && chosenGuide.includes("## 1. Design checks\n\nAn empty report: no netlist yet.\n"),
+  `on the page: ${introShown}; in the result: ${chosen.steps[0].text}`);
+
+// A remote run shows a localOnly step's remoteText in its place.
+let livePage;
+const captions = [];
+const remoteStep = { id: "local", text: "Open the netlist in your editor.", localOnly: true, remoteText: "Ask someone with the repo to open the netlist." };
+const remote = await walk([{ id: "first", text: "First.", before: (b) => (livePage = b.page) }, remoteStep, { id: "after", text: "After." }], {
+  ...base, mode: "live", pace: testPace, local: false, out: out + "remote",
+  ask: async () => (captions.push(await livePage.evaluate(() => document.querySelector(".tsappkit-tour-text")?.textContent)), ""),
+});
+check("remote-text", captions.join(" | ") === "First. | Ask someone with the repo to open the netlist. | After." && shown(remote) === "first,local skipped,after",
+  `captions: ${captions.join(" | ")}; steps: ${shown(remote)}`);
+
 const silent = await failure(walk(replace("run", { advanceOn: "neverHappens", timeout: 1500 }), { ...base, mode: "check", out: out + "silent" }));
 check("missing-event-fails", silent.step === "run" && silent.message.includes("no neverHappens within 1.5s") && existsSync(silent.screenshot ?? ""), silent.message);
 

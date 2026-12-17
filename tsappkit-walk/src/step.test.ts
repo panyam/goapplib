@@ -53,6 +53,23 @@ describe("located targets and block", () => {
   });
 });
 
+describe("captions from before", () => {
+  it("accepts text and title as functions of what before returned, and leaves them for the walk", () => {
+    const step: Step<number> = { id: "intro", before: () => 3, text: (n) => `${n} designs.`, title: (n) => (n ? "Designs" : "Empty") };
+    expect(pageHalf(step)).toEqual({ id: "intro", text: "" });
+  });
+
+  it("refuses a caption that is neither", () => {
+    expect(() => pageHalf({ id: "a", text: 7 as unknown as string })).toThrow('step "a": text must be a string or a function of what before returned');
+    expect(() => pageHalf({ id: "a", text: "", title: 7 as unknown as string })).toThrow('step "a": title must be a string or a function of what before returned');
+  });
+
+  it("takes remoteText on a localOnly step only", () => {
+    expect(pageHalf({ id: "a", text: "Open it.", localOnly: true, remoteText: "Ask someone to open it." })).toEqual({ id: "a", text: "Open it." });
+    expect(() => pageHalf({ id: "a", text: "", remoteText: "x" })).toThrow('step "a": remoteText needs localOnly');
+  });
+});
+
 describe("click", () => {
   it("spotlights what it clicks when the step names no target", () => {
     expect(pageHalf({ id: "run", text: "Run the checks.", click: "#run" }).target).toBe("#run");

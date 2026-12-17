@@ -86,9 +86,10 @@ export interface WalkOptions {
 export interface WalkResult {
   /**
    * Each step from the start, in order. A `localOnly` step skipped on a remote run has `skipped`. A
-   * live step that failed and that the presenter skipped has `skipped` and `failed`, the cause.
+   * live step that failed and that the presenter skipped has `skipped` and `failed`, the cause. A
+   * step that ran has the `text` and `title` it showed, after `before`.
    */
-  steps: { id: string; ms: number; screenshot?: string; clicks?: string[]; skipped?: true; failed?: string }[];
+  steps: { id: string; ms: number; text?: string; title?: string; screenshot?: string; clicks?: string[]; skipped?: true; failed?: string }[];
   /** In record mode, the Markdown guide beside the screenshots. */
   guide?: string;
   video?: string;
@@ -342,7 +343,16 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
     for (; at < steps.length; at++) {
       const step = steps[at];
       if (step.localOnly && !local) {
-        log(`\n[${at + 1}/${steps.length}] skipped ${step.id}: it runs against a local server only`);
+        if (step.remoteText === undefined) {
+          log(`\n[${at + 1}/${steps.length}] skipped ${step.id}: it runs against a local server only`);
+        } else {
+          // A remote run shows the step's remoteText in its place, with nothing to spotlight or wait for.
+          halves[at] = { id: step.id, text: step.remoteText, ...(halves[at].title === undefined ? {} : { title: halves[at].title }) };
+          await show().catch(() => {});
+          log(`\n[${at + 1}/${steps.length}] ${step.remoteText}\n    (${step.id} runs against a local server only)`);
+          if (ask) await ask("    Enter to go on ");
+          else await sleep(readingTime(pace, step.remoteText));
+        }
         result.steps.push({ id: step.id, ms: 0, skipped: true });
         continue;
       }
@@ -357,15 +367,19 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
         const b = browse(page, pace, log, mode === "record" ? clickShot : undefined);
         let unfollow = () => {};
         try {
-          await step.before?.(b);
+          const found = await step.before?.(b);
+          const text = typeof step.text === "function" ? step.text(found) : step.text;
+          const title = typeof step.title === "function" ? step.title(found) : step.title;
+          if (typeof text !== "string" || (title !== undefined && typeof title !== "string")) throw new Error("text and title must come out as strings");
+          halves[at] = { ...halves[at], text, ...(title === undefined ? {} : { title }) };
           const shown = await show();
           if ("error" in shown) throw new Error(shown.error);
           if (typeof step.target === "function") unfollow = follow(page, step.target);
           if (step.advanceOn && !shown.bus) throw new Error(`it waits for ${eventName(step.advanceOn)}, but the page has no window.${bus} to hear it on`);
-          log(`\n[${at + 1}/${steps.length}] ${step.title ? `${step.title}: ` : ""}${step.text}`);
+          log(`\n[${at + 1}/${steps.length}] ${title ? `${title}: ` : ""}${text}`);
           if (step.notes) log(step.notes.split("\n").map((l) => `    ${l}`).join("\n"));
           if (ask) await ask("    Enter to go on ");
-          else await sleep(readingTime(pace, step.text));
+          else await sleep(readingTime(pace, text));
 
           const t0 = Date.now();
           let advanced: Promise<void> | null = null;
@@ -392,7 +406,8 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
           const ms = Date.now() - t0;
           log(`    done in ${ms} ms`);
           if (pace.settle) await sleep(pace.settle);
-          const record = { id: step.id, ms } as WalkResult["steps"][number];
+          const record = { id: step.id, ms, text } as WalkResult["steps"][number];
+          if (title !== undefined) record.title = title;
           if (clicks.length) record.clicks = clicks;
           if (mode === "record") {
             record.screenshot = shot("", step, at);
@@ -424,7 +439,11 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
     if (mode === "record") {
       const entries = result.steps
         .filter((r) => !r.skipped)
-        .map((r) => ({ step: steps.find((s) => s.id === r.id)!, clicks: r.clicks?.map((c) => basename(c)), image: r.screenshot && basename(r.screenshot) }));
+        .map((r) => ({
+          step: { text: r.text ?? "", title: r.title, notes: steps.find((s) => s.id === r.id)!.notes },
+          clicks: r.clicks?.map((c) => basename(c)),
+          image: r.screenshot && basename(r.screenshot),
+        }));
       result.guide = join(out, "guide.md");
       writeFileSync(result.guide, guideMarkdown(options.title ?? "Walkthrough", entries));
     }
