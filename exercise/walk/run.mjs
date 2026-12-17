@@ -48,6 +48,13 @@ check("check-mode-passes", ids(checked) === "intro,load,run,pick,details,reload"
 const from = await walk(steps, { ...base, mode: "check", from: 5, out: out + "from" });
 check("from-starts-there", ids(from) === "details", `steps: ${ids(from)}`);
 
+// A step for the presenter's own machine runs on a file: URL and is skipped when the run says it's remote.
+const localStep = { id: "local", text: "Open the netlist in your editor.", localOnly: true };
+const here5 = (local) => walk([...steps, localStep], { ...base, mode: "check", from: 5, local, out: out + "local" });
+const [onLocal, onRemote] = [await here5(undefined), await here5(false)];
+const shown = (r) => r.steps.map((s) => (s.skipped ? `${s.id} skipped` : s.id)).join(",");
+check("local-only-steps", shown(onLocal) === "details,local" && shown(onRemote) === "details,local skipped", `local: ${shown(onLocal)}; remote: ${shown(onRemote)}`);
+
 // Record mode at test pace and without video, which CI's Chrome can't make. The last step's before
 // hook looks at the page while the walk is still on it.
 let seen = {};

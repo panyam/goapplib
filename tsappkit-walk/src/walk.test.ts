@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { startIndex, walkArgs } from "./walk";
+import { isLocalUrl, startIndex, walkArgs } from "./walk";
 
 describe("walkArgs", () => {
   it("checks by default, and reads the mode and the start", () => {
@@ -25,5 +25,19 @@ describe("startIndex", () => {
     expect(() => startIndex(steps, 4)).toThrow("no step 4: the walk has 3, intro, load, run");
     expect(() => startIndex(steps, "pick")).toThrow('no step "pick"');
     expect(() => startIndex(steps, 0)).toThrow("no step 0");
+  });
+});
+
+describe("isLocalUrl", () => {
+  it("counts files, localhost and loopback addresses as local", () => {
+    for (const u of ["file:///tmp/a.html", "http://localhost:8080/", "http://app.localhost/", "http://127.0.0.1:5173/x", "http://[::1]:3000/"]) {
+      expect(isLocalUrl(u), u).toBe(true);
+    }
+  });
+
+  it("counts anything else as remote", () => {
+    for (const u of ["https://example.com/", "http://10.0.0.5/", "http://localhost.example.com/"]) {
+      expect(isLocalUrl(u), u).toBe(false);
+    }
   });
 });

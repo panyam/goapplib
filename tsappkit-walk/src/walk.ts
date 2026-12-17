@@ -37,6 +37,11 @@ export interface WalkOptions {
    * `advanceOn` fails when the page has none.
    */
   bus?: string;
+  /**
+   * Whether this run is against a local server, so steps marked `localOnly` run. Defaults to
+   * `isLocalUrl(url)`.
+   */
+  local?: boolean;
   /** Passed to Playwright's `chromium.launch`. `headless` defaults to true in check mode only. */
   launch?: LaunchOptions;
   /** Defaults to 1280 by 800. */
@@ -51,7 +56,8 @@ export interface WalkOptions {
 
 /** What a finished walk did. */
 export interface WalkResult {
-  steps: { id: string; ms: number; screenshot?: string }[];
+  /** Each step from the start, in order. A `localOnly` step skipped on a remote run has `skipped`. */
+  steps: { id: string; ms: number; screenshot?: string; skipped?: true }[];
   /** In record mode, the Markdown guide beside the screenshots. */
   guide?: string;
   video?: string;
@@ -95,6 +101,14 @@ export function startIndex(steps: readonly { id: string }[], from: number | stri
   const at = typeof from === "number" ? from - 1 : steps.findIndex((s) => s.id === from);
   if (at < 0 || at >= steps.length) throw new Error(`no step ${JSON.stringify(from)}: the walk has ${steps.length}, ${steps.map((s) => s.id).join(", ")}`);
   return at;
+}
+
+/** Whether a URL is a file or a server on this machine: localhost, a .localhost name, or a loopback address. */
+export function isLocalUrl(url: string): boolean {
+  const u = new URL(url);
+  if (u.protocol === "file:") return true;
+  const host = u.hostname.replace(/^\[|\]$/g, "");
+  return host === "localhost" || host.endsWith(".localhost") || host === "::1" || /^127\./.test(host);
 }
 
 const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
@@ -181,6 +195,7 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
   const viewport = options.viewport ?? { width: 1280, height: 800 };
   const tourScript = options.tourScript ?? defaultTourScript();
   const video = mode === "record" && options.video !== false;
+  const local = options.local ?? isLocalUrl(options.url);
   mkdirSync(out, { recursive: true });
 
   const browser = await chromium.launch({ headless: mode === "check", ...options.launch });
@@ -207,6 +222,11 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
     await page.goto(options.url);
     for (; at < steps.length; at++) {
       const step = steps[at];
+      if (step.localOnly && !local) {
+        log(`\n[${at + 1}/${steps.length}] skipped ${step.id}: it runs against a local server only`);
+        result.steps.push({ id: step.id, ms: 0, skipped: true });
+        continue;
+      }
       const b = browse(page, pace, log);
       try {
         await step.before?.(b);
@@ -257,7 +277,9 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
     }
     await page.evaluate(() => ((window as any).__tsappkitWalk as PageSide).end()).catch(() => {});
     if (mode === "record") {
-      const entries = result.steps.map((r, i) => ({ step: steps[startIndex(steps, options.from) + i], image: r.screenshot && basename(r.screenshot) }));
+      const entries = result.steps
+        .filter((r) => !r.skipped)
+        .map((r) => ({ step: steps.find((s) => s.id === r.id)!, image: r.screenshot && basename(r.screenshot) }));
       result.guide = join(out, "guide.md");
       writeFileSync(result.guide, guideMarkdown(options.title ?? "Walkthrough", entries));
     }
@@ -283,7 +305,7 @@ export async function walkFromArgs(steps: readonly Step[], options: Omit<WalkOpt
   const log = options.log ?? ((line: string) => console.log(line));
   try {
     const result = await walk(steps, { ...options, ...walkArgs(argv) });
-    log(`\n${result.steps.length} step(s) done.${result.guide ? ` Guide: ${result.guide}` : ""}${result.video ? ` Video: ${result.video}` : ""}`);
+    log(`\n${result.steps.filter((s) => !s.skipped).length} step(s) done.${result.guide ? ` Guide: ${result.guide}` : ""}${result.video ? ` Video: ${result.video}` : ""}`);
     return result;
   } catch (e) {
     log(`\nFAILED ${e instanceof Error ? e.message : String(e)}`);

@@ -67,6 +67,11 @@ export interface Step extends PageStep {
    * a `target`, the step spotlights what it clicks. A step gives `click` or `run`, not both.
    */
   click?: string;
+  /**
+   * Marks a step that only works against a server on the presenter's own machine, such as one that
+   * opens a local file. A walk whose `local` is false skips it, and the guide leaves it out.
+   */
+  localOnly?: boolean;
   /** How long to wait for `advanceOn` after `run`, in ms. 30 s by default. */
   timeout?: number;
 }
