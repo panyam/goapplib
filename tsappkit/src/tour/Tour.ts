@@ -76,6 +76,11 @@ export type TourEndReason = "done" | "cancelled" | "offPath";
 export interface TourOptions<E> {
   /** Runs as each step goes live, the first one included. */
   onStep?: (step: TourStep<E>, index: number) => void;
+  /**
+   * Runs when the live step's `advanceOn` matches, before the tour moves on, so an app can log
+   * progress. Pressing Next doesn't run it, since that step had no event to match.
+   */
+  onAdvance?: (step: TourStep<E>, index: number) => void;
   /** Runs once when the tour ends, with the step it was on. */
   onEnd?: (reason: TourEndReason, step: TourStep<E>, index: number) => void;
   /** How far each hole extends past its target, in px. Defaults to 4. */
@@ -242,7 +247,12 @@ export class Tour<E extends object = Record<string, any>> {
   private seen(e: Seen): void {
     const step = this.step;
     if (!step) return;
-    if (step.advanceOn && matches(step.advanceOn, e)) this.next();
+    if (step.advanceOn && matches(step.advanceOn, e)) {
+      const at = this.at;
+      this.options.onAdvance?.(step, at);
+      // onAdvance may have ended or moved the tour itself; moving on again would skip a step.
+      if (this.at === at) this.next();
+    }
     else if (triggers(step.offPath).some((t) => matches(t, e)) && (step.onOffPath ?? "end") === "end") {
       this.end("offPath");
     }

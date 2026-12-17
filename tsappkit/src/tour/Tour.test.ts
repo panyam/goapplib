@@ -153,6 +153,33 @@ describe("Tour", () => {
     expect(tour.step?.id).toBe("look");
   });
 
+  it("runs onAdvance on an advanceOn match, before the next step goes live", () => {
+    const log: string[] = [];
+    tour = new Tour<Ev>(steps, {
+      onAdvance: (s, i) => log.push(`advance ${s.id} ${i}`),
+      onStep: (s) => log.push(`step ${s.id}`),
+    });
+    tour.start();
+    tour.notify("checksRun");
+    expect(log).toEqual(["step run", "advance run 0", "step cell"]);
+    expect(tour.step?.id).toBe("cell");
+  });
+
+  it("moves on only once when onAdvance moves the tour itself", () => {
+    tour = new Tour<Ev>(steps, { onAdvance: (_, i) => tour!.start(i + 1) });
+    tour.start();
+    tour.notify("checksRun");
+    expect(tour.step?.id).toBe("cell");
+  });
+
+  it("doesn't run onAdvance when the reader presses Next", () => {
+    const advanced = vi.fn();
+    tour = new Tour<Ev>(steps, { onAdvance: advanced });
+    tour.start(2);
+    button("next")!.click();
+    expect(advanced).not.toHaveBeenCalled();
+  });
+
   it("stops pointer input on the overlay from reaching the page's listeners", () => {
     const outside = vi.fn();
     document.addEventListener("click", outside);
