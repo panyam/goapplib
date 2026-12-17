@@ -1,0 +1,88 @@
+import type { Page } from "playwright-core";
+import type { Pace } from "./pace";
+
+/** The page's half of a step: what Tour shows. Every field is plain data, so it can cross into the page. */
+export interface PageStep {
+  /** Names the step in the terminal, in screenshots and in the guide. Unique within a walk. */
+  id: string;
+  /** Shown above the caption, and the step's heading in the guide. */
+  title?: string;
+  /** The caption on the page. */
+  text: string;
+  /**
+   * A CSS selector, or several, for what Tour spotlights. Each selector can match several elements.
+   * A step without one dims the whole page, as a step that acts outside the page does.
+   */
+  target?: string | readonly string[];
+  /**
+   * The app event that finishes the step. The walk waits for it after `run`, through the page's
+   * event source (see `WalkOptions.bus`). A step that needs the event's payload checks it in `run`
+   * with `b.until`.
+   */
+  advanceOn?: string;
+}
+
+/** What a step's `before` and `run` act through, at the walk's pace. */
+export interface Browse {
+  readonly page: Page;
+  readonly pace: Pace;
+  /** Moves the pointer to the first element `selector` matches and clicks it, as a reader would. */
+  click(selector: string): Promise<void>;
+  /** Clicks the field and types into it, one key at a time. */
+  type(selector: string, text: string): Promise<void>;
+  /** Presses a key, such as "Enter". */
+  press(key: string): Promise<void>;
+  /**
+   * Waits for a promise, or for a function to return something truthy, and logs how long it took
+   * under `label`. It throws after `timeout` ms (30 s by default), naming the label.
+   */
+  until(what: Promise<unknown> | (() => unknown), label: string, timeout?: number): Promise<void>;
+  /** Sets the files of a file input, in place of the native file dialog a browser driver can't reach. */
+  pickFiles(selector: string, paths: string | readonly string[]): Promise<void>;
+}
+
+/** One step of a walk: the page's half, and what the driver does in Node. */
+export interface Step extends PageStep {
+  /** The presenter's talking points, printed in the terminal and written in the guide. */
+  notes?: string;
+  /** Runs before the caption goes up, such as to set up what the caption is about. */
+  before?: (b: Browse) => unknown | Promise<unknown>;
+  /** The step's action. A step without one only shows its caption. */
+  run?: (b: Browse) => unknown | Promise<unknown>;
+  /** How long to wait for `advanceOn` after `run`, in ms. 30 s by default. */
+  timeout?: number;
+}
+
+/**
+ * The page's half of a step, checked: a function in it can't reach the page, so one throws here,
+ * naming the step and the field.
+ */
+export function pageHalf(step: PageStep): PageStep {
+  const where = `step ${JSON.stringify(step.id)}`;
+  if (typeof step.id !== "string" || !step.id) throw new Error(`a step needs a string id, got ${JSON.stringify(step.id)}`);
+  if (typeof step.text !== "string") throw new Error(`${where}: text must be a string`);
+  if (step.title !== undefined && typeof step.title !== "string") throw new Error(`${where}: title must be a string`);
+  if (step.advanceOn !== undefined && typeof step.advanceOn !== "string") {
+    throw new Error(`${where}: advanceOn must be an event name, and a payload test goes in run with b.until`);
+  }
+  const target = step.target;
+  if (target !== undefined && typeof target !== "string" && !(Array.isArray(target) && target.every((t) => typeof t === "string"))) {
+    throw new Error(`${where}: target must be a CSS selector or a list of them`);
+  }
+  const half: PageStep = { id: step.id, text: step.text };
+  if (step.title !== undefined) half.title = step.title;
+  if (target !== undefined) half.target = typeof target === "string" ? target : [...target];
+  if (step.advanceOn !== undefined) half.advanceOn = step.advanceOn;
+  return half;
+}
+
+/** Checks every step and that their ids are unique, and returns their page halves in order. */
+export function pageHalves(steps: readonly Step[]): PageStep[] {
+  const halves = steps.map(pageHalf);
+  const seen = new Set<string>();
+  for (const h of halves) {
+    if (seen.has(h.id)) throw new Error(`two steps have the id ${JSON.stringify(h.id)}`);
+    seen.add(h.id);
+  }
+  return halves;
+}
