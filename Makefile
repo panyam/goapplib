@@ -6,7 +6,7 @@
 #   make ci       - Run all of CI, as GitHub runs it (scripts/ci.sh)
 #   make help     - Show available targets
 
-.PHONY: setup hooks prepush ci ci-test ci-exercise-wasmhost ci-exercise-islands ci-exercise-worker-state ci-exercise-tour ci-azurite ci-exercise-storage ci-exercise-lgtm ci-exercise-hub-kind ci-windows test go-test vulncheck test-datastore wasm-test exercise-wasmhost exercise-wasmhost-gen exercise-islands exercise-worker-state exercise-docsite exercise-tour exercise-storage exercise-lgtm exercise-hub-kind help
+.PHONY: setup hooks prepush ci ci-test ci-exercise-wasmhost ci-exercise-islands ci-exercise-worker-state ci-exercise-tour ci-exercise-walk ci-azurite ci-exercise-storage ci-exercise-lgtm ci-exercise-hub-kind ci-windows test go-test vulncheck test-datastore wasm-test exercise-wasmhost exercise-wasmhost-gen exercise-islands exercise-worker-state exercise-docsite exercise-tour exercise-walk exercise-storage exercise-lgtm exercise-hub-kind help
 
 GOROOT_WASM := $(shell go env GOROOT)/lib/wasm
 EXERCISE := exercise/wasmhost
@@ -32,7 +32,7 @@ prepush: go-test ## What the pre-push hook runs while CI runs on GitHub
 # Each job in .github/workflows/test.yml runs one ci-<group>; make ci runs them all (scripts/ci.sh).
 ci: ## Run all of CI
 	scripts/ci.sh all
-ci-test ci-exercise-wasmhost ci-exercise-islands ci-exercise-worker-state ci-exercise-tour ci-azurite ci-exercise-storage ci-exercise-lgtm ci-exercise-hub-kind ci-windows:
+ci-test ci-exercise-wasmhost ci-exercise-islands ci-exercise-worker-state ci-exercise-tour ci-exercise-walk ci-azurite ci-exercise-storage ci-exercise-lgtm ci-exercise-hub-kind ci-windows:
 	scripts/ci.sh $(@:ci-%=%)
 
 test: go-test ## Run all tests
@@ -40,6 +40,7 @@ test: go-test ## Run all tests
 	cd tsappkit && pnpm install --frozen-lockfile && pnpm test
 	cd tsappkit-solid && pnpm install --frozen-lockfile && pnpm test
 	cd tsappkit-dock && pnpm install --frozen-lockfile && pnpm test
+	cd tsappkit-walk && pnpm install --frozen-lockfile && pnpm test
 
 go-test: ## Run the Go tests in the root module and each nested module (scripts/go-modules.sh)
 	go test ./...
@@ -132,6 +133,11 @@ exercise-tour: ## Issue #128's browser spec: a tsappkit Tour's holes, panel and 
 	cp tsappkit/dist/tour.iife.js $(TOUR)/dist/
 	cd $(TOUR) && pnpm exec esbuild web/main.ts --bundle --format=iife --outfile=dist/main.js --log-level=warning
 	cd $(TOUR) && node run.mjs
+
+exercise-walk: ## Issue #362's exercise: tsappkit-walk's example in check and record mode, and its failures named, in headless Chromium
+	cd tsappkit && pnpm install --frozen-lockfile && pnpm build
+	cd tsappkit-walk && pnpm install --frozen-lockfile && pnpm build
+	node exercise/walk/run.mjs
 
 # devci runs this after a green run on main, in a worktree detached at that commit. It tags
 # the next patch version without a GitHub release; `dagbump publish` makes the release later.

@@ -16,7 +16,7 @@
 # `local-ci-summary:` line, also written to $GITHUB_STEP_SUMMARY on GitHub.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-groups_all=(test exercise-wasmhost exercise-islands exercise-worker-state exercise-tour azurite exercise-storage exercise-lgtm exercise-hub-kind windows)
+groups_all=(test exercise-wasmhost exercise-islands exercise-worker-state exercise-tour exercise-walk azurite exercise-storage exercise-lgtm exercise-hub-kind windows)
 group=${1:-all}
 case " all ${groups_all[*]} " in *" $group "*) ;; *) echo "usage: $0 [all|${groups_all[*]// /|}]" >&2; exit 2 ;; esac
 
@@ -58,6 +58,7 @@ run_group() {
     exercise-islands) step exercise-islands make exercise-islands ;;
     exercise-worker-state) step exercise-worker-state make exercise-worker-state ;;
     exercise-tour) step exercise-tour make exercise-tour ;;
+    exercise-walk) step exercise-walk make exercise-walk ;;
     exercise-storage) step exercise-storage make exercise-storage ;;
     exercise-lgtm) step exercise-lgtm make exercise-lgtm ;;
     exercise-hub-kind) step exercise-hub-kind make exercise-hub-kind ;;
@@ -99,9 +100,9 @@ go_pkgs=$(total '^ok[[:space:]]' make-test azurite exercise-storage exercise-hub
 [ "$go_pkgs" = 0 ] || summary+=("$go_pkgs Go packages")
 ts_tests=$({ grep -hE '^[[:space:]]*Tests[[:space:]]+[0-9]+ passed' "$log_dir"/make-test.log 2>/dev/null || true; } | { grep -oE '[0-9]+ passed' || true; } | awk '{n += $1} END {print n + 0}')
 [ "$ts_tests" = 0 ] || summary+=("$ts_tests TS tests")
-# The tour marks a check `ok` or `pending <ticket>`; the other exercises `PASS` or `FAIL (pending <ticket>)`.
-checks=$(total '^(PASS|ok) ' exercise-wasmhost exercise-islands exercise-worker-state exercise-tour exercise-lgtm)
-pending=$(total '^(FAIL \(pending|pending) ' exercise-wasmhost exercise-islands exercise-worker-state exercise-tour)
+# The tour and walk mark a check `ok` or `pending <ticket>`; the other exercises `PASS` or `FAIL (pending <ticket>)`.
+checks=$(total '^(PASS|ok) ' exercise-wasmhost exercise-islands exercise-worker-state exercise-tour exercise-walk exercise-lgtm)
+pending=$(total '^(FAIL \(pending|pending) ' exercise-wasmhost exercise-islands exercise-worker-state exercise-tour exercise-walk)
 [ "$checks" = 0 ] || summary+=("$checks exercise checks, $pending pending")
 [ "$failed" = 0 ] || summary+=("FAILED")
 line="local-ci-summary: $group: $(printf '%s, ' ${summary[@]+"${summary[@]}"} | sed 's/, $//; s/^$/no counts/')"

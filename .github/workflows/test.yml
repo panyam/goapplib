@@ -36,6 +36,7 @@ jobs:
             tsappkit/pnpm-lock.yaml
             tsappkit-solid/pnpm-lock.yaml
             tsappkit-dock/pnpm-lock.yaml
+            tsappkit-walk/pnpm-lock.yaml
             exercise/wasmhost/pnpm-lock.yaml
             exercise/islands/pnpm-lock.yaml
 
@@ -153,6 +154,37 @@ jobs:
         with:
           name: exercise-tour-screenshots
           path: exercise/tour/dist/screenshots/
+          if-no-files-found: warn
+
+  # Issue #362's exercise: tsappkit-walk drives its example app in headless Chromium, with a
+  # scripted Tour on the page, and names the step and cause of each failure it's given.
+  exercise-walk:
+    if: vars.CI_MODE != 'local' || github.event.pull_request.head.repo.fork
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Go, pnpm and Node, then pnpm install in the package (#198). make exercise-walk installs and
+      # builds tsappkit too, for tour.iife.js.
+      - uses: panyam/ci-actions/setup-go-pnpm@v0.1.4
+        with:
+          pnpm-version: "12"
+          working-directory: tsappkit-walk
+
+      # The runner's Chrome through CHROME_PATH, so no apt and no browser download (#191).
+      - uses: panyam/ci-actions/setup-browser@v0.1.4
+        with:
+          working-directory: tsappkit-walk
+
+      - name: Run the exercise
+        run: make ci-exercise-walk
+
+      - name: Keep the screenshots and the guide
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: exercise-walk-output
+          path: exercise/walk/dist/
           if-no-files-found: warn
 
   # The azblob driver against Azurite, the Blob Storage emulator, in Docker.

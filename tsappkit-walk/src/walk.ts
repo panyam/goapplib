@@ -117,7 +117,16 @@ function browse(page: Page, pace: Pace, log: (line: string) => void): Browse {
       await el.scrollIntoViewIfNeeded({ timeout: 10_000 });
       const box = await el.boundingBox();
       if (box) await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: Math.max(1, pace.moveSteps) });
-      await el.click({ timeout: 10_000 });
+      try {
+        await el.click({ timeout: 10_000 });
+      } catch (e) {
+        // Playwright puts the cause deep in its call log, under a first line that says only "Timeout".
+        const log = e instanceof Error ? e.message : "";
+        if (/tsappkit-tour[\s\S]*intercepts pointer events/.test(log)) {
+          throw new Error(`the tour's overlay covers ${selector}, so the click can't reach it: put it in the step's target`);
+        }
+        throw e;
+      }
     },
     async type(selector, text) {
       await b.click(selector);
