@@ -63,6 +63,12 @@ export interface Browse {
    * role or text, such as `b.page.getByRole("button", { name: "Clear" })`.
    */
   click(target: string | Locator): Promise<void>;
+  /**
+   * Moves the pointer to a point in the page's viewport and clicks there, as `click` clicks an element.
+   * It suits a canvas or a drawing, where the thing to click has no element of its own. The click
+   * reaches the page whatever the step spotlights, and record mode shoots it with the point outlined.
+   */
+  clickAt(x: number, y: number): Promise<void>;
   /** Clicks the field, as `click` does, and types into it one key at a time. */
   type(target: string | Locator, text: string): Promise<void>;
   /** Presses a key, such as "Enter". */

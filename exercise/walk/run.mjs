@@ -52,6 +52,39 @@ const upToDetails = steps.filter((s) => s.id !== "clear");
 const from = await walk(upToDetails, { ...base, mode: "check", from: 5, out: out + "from" });
 check("from-starts-there", ids(from) === "details", `steps: ${ids(from)}`);
 
+// until stops before the step it names, so a person can take that step by hand (#371).
+const untilPick = await walk(steps, { ...base, mode: "check", until: "pick", out: out + "until" });
+const fromUntil = await walk(steps, { ...base, mode: "check", from: 2, until: 4, out: out + "fromuntil" });
+check("until-stops-before", ids(untilPick) === "intro,load,run" && ids(fromUntil) === "load,run", `until pick: ${ids(untilPick)}; from 2 until 4: ${ids(fromUntil)}`);
+
+// handOver leaves the browser open when a live walk stops, with a caption that blocks nothing, and
+// returns once the person closes the page (#371). Here the exercise reads the caption and closes it.
+let handPage;
+let handCaption = "";
+let closedAt = 0;
+const handSteps = replace("intro", { before: (b) => void (handPage = b.page) });
+const handLog = (line) => {
+  if (!line.includes("The page is yours")) return;
+  setTimeout(async () => {
+    handCaption = await handPage.evaluate(() => {
+      const t = document.querySelector(".tsappkit-tour");
+      return `${document.querySelector(".tsappkit-tour-text")?.textContent} [block ${t?.dataset.tourBlock}]`;
+    });
+    closedAt = Date.now();
+    await handPage.close();
+  }, 300);
+};
+const handed = await walk(handSteps, { ...base, mode: "live", pace: testPace, ask: async () => "", until: "pick", handOver: true, log: handLog, out: out + "handover" });
+const returnedAt = Date.now();
+check("hand-over", ids(handed) === "intro,load,run" && handCaption.startsWith("The walk stopped before step 4: Click F2") && handCaption.endsWith("[block false]") && closedAt > 0 && returnedAt >= closedAt,
+  `steps: ${ids(handed)}; caption: ${handCaption}; returned ${closedAt ? returnedAt - closedAt : "?"} ms after the close`);
+
+// setup runs before the first page opens, so an app's own init script reaches that page too (#371).
+let fromSetup = null;
+const setupStep = { id: "setup", text: "", before: async (b) => (fromSetup = await b.page.evaluate(() => window.__fromSetup ?? null)) };
+await walk([setupStep], { ...base, mode: "check", setup: (context) => context.addInitScript(() => (window.__fromSetup = "first page")), out: out + "setup" });
+check("setup-before-first-page", fromSetup === "first page", `the first page saw ${JSON.stringify(fromSetup)}`);
+
 // A step for the presenter's own machine runs on a file: URL and is skipped when the run says it's remote.
 const localStep = { id: "local", text: "Open the netlist in your editor.", localOnly: true };
 const here5 = (local) => walk([...upToDetails, localStep], { ...base, mode: "check", from: 5, local, out: out + "local" });
@@ -90,6 +123,15 @@ check("raw-click-outside-spotlight-fails", blocked.step === "run" && blocked.mes
 // block: false lets the same raw click through, on one step or as the walk's default.
 const unblocked = await walk(replace("run", { target: "#details", click: undefined, block: false, run: (b) => b.page.click("#run", { timeout: 1500 }) }), { ...base, mode: "check", out: out + "unblocked" });
 check("block-false-lets-raw-click-through", ids(unblocked) === "intro,load,run,pick,details,clear", `steps: ${ids(unblocked)}`);
+
+// A click at a point reaches the page as b.click does, for a canvas with no element to name (#371).
+// The run step spotlights the details pane and clicks the middle of Run checks by its coordinates.
+const atPoint = (b) => b.page.locator("#run").boundingBox().then((r) => b.clickAt(r.x + r.width / 2, r.y + r.height / 2));
+const pointed = await failure(walk(replace("run", { target: "#details", click: undefined, run: atPoint }), { ...base, mode: "check", out: out + "point" }));
+check("click-at-a-point", pointed.message === "passed", pointed.message.split("\n")[0]);
+const pointShot = await walk(replace("run", { target: "#details", click: undefined, run: atPoint }), { ...base, mode: "record", pace: testPace, video: false, out: out + "pointshot" }).catch((e) => ({ steps: [], error: e.message }));
+const runShots = pointShot.steps.find((s) => s.id === "run")?.clicks?.length ?? 0;
+check("click-at-a-point-shot", runShots === 1, pointShot.error ?? `click shots on the run step: ${runShots}`);
 
 // A target written as a locator: Node finds Clear by its role and name, and the tour cuts one hole for it.
 const holes = (b) => b.page.evaluate(() => document.querySelector(".tsappkit-tour")?.dataset.tourHoles);

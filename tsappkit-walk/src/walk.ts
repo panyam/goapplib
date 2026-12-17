@@ -22,6 +22,11 @@ export interface WalkOptions {
   mode: Mode;
   /** The step to start at: its number as the terminal prints it, counting from 1, or its id. */
   from?: number | string;
+  /**
+   * The step to stop before, named as `from` names one, so a person can take that step by hand. The
+   * walk runs up to it and ends there, or hands the browser over with `handOver`.
+   */
+  until?: number | string;
   /** Defaults to `testPace` in check mode and `viewerPace` otherwise. */
   pace?: Pace;
   /** Where screenshots, the video and the guide go. Defaults to `walk-out`. */
@@ -63,8 +68,24 @@ export interface WalkOptions {
    * on stage. A recording with `null` records at 1280 by 800.
    */
   viewport?: { width: number; height: number } | null;
-  /** Whether record mode saves a video. Defaults to true. It needs Playwright's ffmpeg. */
+  /**
+   * Whether the walk saves a video. Record mode defaults to true, and live mode to false, so a live run
+   * records only when asked, handed-over time included. It needs Playwright's ffmpeg.
+   */
   video?: boolean;
+  /**
+   * In live mode, leaves the browser open when the walk stops, at `until` or after its last step. The
+   * tour ends and a caption says the page is the person's, naming the step `until` stopped before. The
+   * caption blocks no click. The walk returns once they close the page or the window. Check and record
+   * mode ignore this.
+   */
+  handOver?: boolean;
+  /**
+   * Runs once the browser context is open, before the walk opens its first page, for what the app
+   * needs on every page from the start: an init script, a route, a cookie. The walk's own init
+   * scripts run first.
+   */
+  setup?: (context: BrowserContext) => void | Promise<void>;
   /** The guide's title, in record mode. Defaults to "Walkthrough". */
   title?: string;
   /**
@@ -116,24 +137,27 @@ export class WalkError extends Error {
 }
 
 /**
- * Reads `--live`, `--record`, `--check`, `--auto` and `--from N` from a command line. Check mode is
- * the default, so a bare run in CI checks. `--auto` sets `advance: "auto"`, which live mode reads.
+ * Reads `--live`, `--record`, `--check`, `--auto`, `--from N` and `--until N` from a command line.
+ * Check mode is the default, so a bare run in CI checks. `--auto` sets `advance: "auto"`, which live
+ * mode reads.
  */
-export function walkArgs(argv: readonly string[]): { mode: Mode; from?: number | string; advance?: "auto" } {
+export function walkArgs(argv: readonly string[]): { mode: Mode; from?: number | string; until?: number | string; advance?: "auto" } {
   let mode: Mode = "check";
   let from: number | string | undefined;
+  let until: number | string | undefined;
   let auto = false;
+  const step = (flag: string, v: string | undefined) => {
+    if (v === undefined) throw new Error(`${flag} needs a step number or id`);
+    return /^\d+$/.test(v) ? Number(v) : v;
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--live" || a === "--record" || a === "--check") mode = a.slice(2) as Mode;
     else if (a === "--auto") auto = true;
-    else if (a === "--from") {
-      const v = argv[++i];
-      if (v === undefined) throw new Error("--from needs a step number or id");
-      from = /^\d+$/.test(v) ? Number(v) : v;
-    }
+    else if (a === "--from") from = step(a, argv[++i]);
+    else if (a === "--until") until = step(a, argv[++i]);
   }
-  return { mode, ...(from === undefined ? {} : { from }), ...(auto ? { advance: "auto" as const } : {}) };
+  return { mode, ...(from === undefined ? {} : { from }), ...(until === undefined ? {} : { until }), ...(auto ? { advance: "auto" as const } : {}) };
 }
 
 /** The index of the step `from` names, 0 when it's undefined. It throws on a step the walk doesn't have. */
@@ -142,6 +166,19 @@ export function startIndex(steps: readonly { id: string }[], from: number | stri
   const at = typeof from === "number" ? from - 1 : steps.findIndex((s) => s.id === from);
   if (at < 0 || at >= steps.length) throw new Error(`no step ${JSON.stringify(from)}: the walk has ${steps.length}, ${steps.map((s) => s.id).join(", ")}`);
   return at;
+}
+
+/**
+ * The index the walk stops before: the step `until` names, or the end when it's undefined. It throws
+ * on a step the walk doesn't have, and on one at or before `start`, since the walk would play nothing.
+ */
+export function endIndex(steps: readonly { id: string }[], until: number | string | undefined, start: number): number {
+  if (until === undefined) return steps.length;
+  const end = startIndex(steps, until);
+  if (end <= start) {
+    throw new Error(`--until ${JSON.stringify(until)} names step ${end + 1}, and the walk starts at step ${start + 1}, so it would play nothing`);
+  }
+  return end;
 }
 
 /**
@@ -227,6 +264,9 @@ function follow(page: Page, locate: LocateTarget): () => void {
   };
 }
 
+// pointBox is the side of the box clickAt opens its hole in, in CSS pixels.
+const pointBox = 24;
+
 // beforeClick runs with the page and the target's box once the pointer is on it, just before the click.
 function browse(page: Page, pace: Pace, log: (line: string) => void, beforeClick?: (page: Page, box: Box) => Promise<void>): Browse {
   const b: Browse = {
@@ -257,6 +297,19 @@ function browse(page: Page, pace: Pace, log: (line: string) => void, beforeClick
         throw e;
       } finally {
         if (box) await reach(page, []).catch(() => {});
+      }
+    },
+    async clickAt(x, y) {
+      await page.mouse.move(x, y, { steps: Math.max(1, pace.moveSteps) });
+      // The hole and the click shot's outline need a box, so the point gets a small one round it.
+      const box = { x: x - pointBox / 2, y: y - pointBox / 2, width: pointBox, height: pointBox };
+      if (beforeClick) await beforeClick(page, box);
+      await reach(page, [box]);
+      await frames(page);
+      try {
+        await page.mouse.click(x, y);
+      } finally {
+        await reach(page, []).catch(() => {});
       }
     },
     async type(target, text) {
@@ -323,6 +376,7 @@ function browse(page: Page, pace: Pace, log: (line: string) => void, beforeClick
 export async function walk(steps: readonly Step[], options: WalkOptions): Promise<WalkResult> {
   const halves = pageHalves(steps).map((h) => (h.block === undefined && options.block !== undefined ? { ...h, block: options.block } : h));
   let at = startIndex(steps, options.from);
+  const end = endIndex(steps, options.until, at);
   const { mode } = options;
   const pace = options.pace ?? (mode === "check" ? testPace : viewerPace);
   const out = options.out ?? "walk-out";
@@ -330,7 +384,7 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
   const log = options.log ?? ((line: string) => console.log(line));
   const viewport = options.viewport === undefined ? { width: 1280, height: 800 } : options.viewport;
   const tourScript = options.tourScript ?? defaultTourScript();
-  const video = mode === "record" && options.video !== false;
+  const video = mode === "record" ? options.video !== false : mode === "live" && options.video === true;
   const local = options.local ?? isLocalUrl(options.url);
   mkdirSync(out, { recursive: true });
 
@@ -363,6 +417,7 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
   await context.exposeFunction("__tsappkitWalkEnded", (reason: string, id: string) => log(`    the tour on ${id} ended on the page (${reason}); the next step shows it again`));
   await context.addInitScript({ path: tourScript });
   await context.addInitScript(installPage, { bus, pointer: mode !== "check" });
+  await options.setup?.(context);
 
   const showOn = (p: Page, h: readonly PageStep[]) =>
     p.evaluate(({ h, i }) => ((window as any).__tsappkitWalk as PageSide).show(h as PageStep[], i), { h: h as unknown, i: at }) as Promise<ShowResult>;
@@ -375,7 +430,9 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
     await Promise.all(others.map((p) => showOn(p, h).catch(() => {})));
     return showOn(page, h);
   };
-  const onLoad = (p: Page) => p.on("load", () => void showOn(p, shownWith).catch(() => {}));
+  // Once the walk hands the browser over, a page load shows nothing: the person is exploring.
+  let handedOver = false;
+  const onLoad = (p: Page) => p.on("load", () => void (handedOver ? undefined : showOn(p, shownWith).catch(() => {})));
   onLoad(page);
   context.on("page", onLoad);
 
@@ -383,7 +440,7 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
   const shot = (prefix: string, s: Step, i: number) => join(out, `${prefix}${String(i + 1).padStart(pad, "0")}-${s.id}.png`);
   try {
     await page.goto(options.url);
-    for (; at < steps.length; at++) {
+    for (; at < end; at++) {
       const step = steps[at];
       if (step.localOnly && !local) {
         if (step.remoteText === undefined) {
@@ -481,7 +538,24 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
         }
       }
     }
-    await page.evaluate(() => ((window as any).__tsappkitWalk as PageSide).end()).catch(() => {});
+    if (mode === "live" && options.handOver) {
+      handedOver = true;
+      const next = at < steps.length ? steps[at] : undefined;
+      const said = next && typeof next.text === "string" ? `: ${next.text}${/[.!?]$/.test(next.text) ? "" : "."}` : ".";
+      const text = next
+        ? `The walk stopped before step ${at + 1}${said} The page is yours: take that step, and close the window when you're done.`
+        : "That was the whole walk. The page is yours: close the window when you're done.";
+      const half: PageStep = { id: "hand-over", text, block: false };
+      await Promise.all(context.pages().map((p) => p.evaluate((h) => ((window as any).__tsappkitWalk as PageSide).show([h as PageStep], 0), half as unknown).catch(() => {})));
+      log(`\n${text}`);
+      await new Promise<void>((done) => {
+        page.once("close", () => done());
+        context.once("close", () => done());
+        browser?.once("disconnected", () => done());
+      });
+    } else {
+      await page.evaluate(() => ((window as any).__tsappkitWalk as PageSide).end()).catch(() => {});
+    }
     if (mode === "record") {
       const entries = result.steps
         .filter((r) => !r.skipped)
@@ -511,7 +585,7 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
  * Runs a walk from a script's command line (see `walkArgs`), prints where its files went, and sets
  * `process.exitCode` to 1 when a step fails. A walkthrough script ends with one call to it.
  */
-export async function walkFromArgs(steps: readonly Step[], options: Omit<WalkOptions, "mode" | "from">, argv: readonly string[] = process.argv.slice(2)): Promise<WalkResult | undefined> {
+export async function walkFromArgs(steps: readonly Step[], options: Omit<WalkOptions, "mode" | "from" | "until">, argv: readonly string[] = process.argv.slice(2)): Promise<WalkResult | undefined> {
   const log = options.log ?? ((line: string) => console.log(line));
   try {
     const result = await walk(steps, { ...options, ...walkArgs(argv) });
