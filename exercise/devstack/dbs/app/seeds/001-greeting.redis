@@ -1,0 +1,2 @@
+SET greeting hello
+RPUSH queue a b

@@ -6,11 +6,12 @@ import (
 	"sort"
 )
 
-//go:embed lgtm/lgtm
+//go:embed lgtm/lgtm dbs/dbs
 var scripts embed.FS
 
 // stacks maps each stack's name to its script's path in scripts.
 var stacks = map[string]string{
+	"dbs":  "dbs/dbs",
 	"lgtm": "lgtm/lgtm",
 }
 

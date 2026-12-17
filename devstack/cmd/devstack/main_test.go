@@ -8,7 +8,7 @@ import (
 
 func TestNoArgumentsPrintsUsage(t *testing.T) {
 	var out, errb bytes.Buffer
-	if code := run(nil, nil, &out, &errb); code != 2 || !strings.Contains(errb.String(), "stacks: lgtm") {
+	if code := run(nil, nil, &out, &errb); code != 2 || !strings.Contains(errb.String(), "stacks: dbs, lgtm") {
 		t.Fatalf("code %d, stderr %q", code, errb.String())
 	}
 }

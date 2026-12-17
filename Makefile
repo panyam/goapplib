@@ -109,6 +109,7 @@ exercise-storage: ## Mission #150 exercise: the notes example app over a folder 
 # containers, volumes and ports of their own (#340, #375).
 exercise-devstack: ## The shared local stacks: lgtm and dbs up, down and status, and an app's make lgtm
 	exercise/devstack/lgtm/run.sh
+	exercise/devstack/dbs/run.sh
 
 # Go, with docker, kind, kubectl and helm: the telemetry-hub chart in a kind cluster of its own, with
 # two app pods pushing to the hub and one tap relayed from a port-forward (#345).
