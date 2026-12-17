@@ -77,12 +77,20 @@ export interface TourOptions<E> {
   /** Runs as each step goes live, the first one included. */
   onStep?: (step: TourStep<E>, index: number) => void;
   /**
-   * Runs when the live step's `advanceOn` matches, before the tour moves on, so an app can log
-   * progress. Pressing Next doesn't run it, since that step had no event to match.
+   * Runs when the live step's `advanceOn` matches, so an app can log progress. The tour moves on
+   * after it returns, unless the tour is `scripted`. Pressing Next doesn't run it, since that step
+   * had no event to match.
    */
   onAdvance?: (step: TourStep<E>, index: number) => void;
   /** Runs once when the tour ends, with the step it was on. */
   onEnd?: (reason: TourEndReason, step: TourStep<E>, index: number) => void;
+  /**
+   * For a tour moved from outside the page, such as a browser driver acting for the reader. The
+   * panel hides Next and "Show me", and a match on `advanceOn` runs `onAdvance` and leaves the tour
+   * on its step, so the caller decides when to move on with `start(index + 1)`. The close button,
+   * Esc and `offPath` work as they do otherwise. After the last step, `end("done")` ends the tour.
+   */
+  scripted?: boolean;
   /** How far each hole extends past its target, in px. Defaults to 4. */
   padding?: number;
   /** The panel's button labels. */
@@ -237,8 +245,8 @@ export class Tour<E extends object = Record<string, any>> {
       count: this.steps.length,
       title: step.title,
       text: step.text,
-      next: !step.advanceOn,
-      showMe: !!step.doItForMe,
+      next: !this.options.scripted && !step.advanceOn,
+      showMe: !this.options.scripted && !!step.doItForMe,
     });
     this.measure();
     this.options.onStep?.(step, at);
@@ -251,7 +259,7 @@ export class Tour<E extends object = Record<string, any>> {
       const at = this.at;
       this.options.onAdvance?.(step, at);
       // onAdvance may have ended or moved the tour itself; moving on again would skip a step.
-      if (this.at === at) this.next();
+      if (this.at === at && !this.options.scripted) this.next();
     }
     else if (triggers(step.offPath).some((t) => matches(t, e)) && (step.onOffPath ?? "end") === "end") {
       this.end("offPath");
