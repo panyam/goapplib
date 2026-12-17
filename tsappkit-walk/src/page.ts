@@ -147,6 +147,16 @@ export function installPage(opts: PageOptions, win: Window = window): void {
         `<span class="tsappkit-walk-files-open" style="display:inline-block;padding:4px 14px;margin-left:8px;border-radius:6px;background:#2563eb;color:#fff;">Open</span>` +
         `</div>`;
       doc.documentElement.append(dialog);
+      // The caption stays readable: the dialog goes below the tour's panel, or above it when the
+      // panel sits too low for that.
+      const panel = doc.querySelector?.(".tsappkit-tour-panel")?.getBoundingClientRect();
+      const height = dialog.getBoundingClientRect?.().height;
+      if (panel && height) {
+        const gap = 16;
+        const top = panel.bottom + gap + height <= w.innerHeight ? panel.bottom + gap : Math.max(gap, panel.top - gap - height);
+        dialog.style.top = `${top}px`;
+        dialog.style.transform = "translateX(-50%)";
+      }
     },
     closeFiles,
     end: stop,
