@@ -1,0 +1,61 @@
+{
+  "name": "@panyam/tsappkit-walk",
+  "version": "0.8.37",
+  "description": "Walk a web app in a real browser from a script, with a tsappkit Tour on the page showing each step. One script runs a live walkthrough a presenter advances from the terminal, records a video and a Markdown guide, or checks headless in CI that the walkthrough still works.",
+  "type": "module",
+  "main": "dist/index.cjs",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.test.ts"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "clean": "rm -rf dist",
+    "prepublishOnly": "npm run build",
+    "typecheck": "tsc --noEmit",
+    "test": "tsc --noEmit && vitest run",
+    "test:watch": "vitest"
+  },
+  "keywords": [
+    "walkthrough",
+    "demo",
+    "tour",
+    "playwright",
+    "tsappkit"
+  ],
+  "author": "panyam",
+  "license": "Apache-2.0",
+  "peerDependencies": {
+    "@panyam/tsappkit": ">=0.8.37 <1.0.0",
+    "playwright-core": ">=1.40.0 <2.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@panyam/tsappkit": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@panyam/tsappkit": "link:../tsappkit",
+    "@types/node": "^22.20.5",
+    "playwright-core": "1.63.0",
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3",
+    "vitest": "^5.0.3"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/panyam/goapplib.git",
+    "directory": "tsappkit-walk"
+  }
+}
