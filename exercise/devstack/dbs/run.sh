@@ -32,7 +32,7 @@ $dbs up >/dev/null 2>&1 && $dbs up >/dev/null 2>&1
 check "dbs up twice runs one Postgres" 1 "$(containers "$DBS_PG_NAME")"
 check "dbs up twice runs one Redis" 1 "$(containers "$DBS_REDIS_NAME")"
 check "a container on the network reaches Postgres as postgres" 1 \
-  "$(docker run --rm --network "$DEVSTACK_NETWORK" postgres:18 pg_isready -q -h postgres -U postgres >/dev/null 2>&1 && echo 1)"
+  "$(docker run --rm --network "$DEVSTACK_NETWORK" pgvector/pgvector:pg18 pg_isready -q -h postgres -U postgres >/dev/null 2>&1 && echo 1)"
 check "a container on the network reaches Redis as redis" PONG \
   "$(docker run --rm --network "$DEVSTACK_NETWORK" redis:8 redis-cli -h redis ping 2>/dev/null | tr -d '\r')"
 
@@ -64,6 +64,7 @@ check "a failing seed leaves no record" 0 "$(sql exercise-demo "SELECT count(*) 
 rm "$work/seeds/003-bad.sql"
 
 $dbs db other >/dev/null 2>&1
+check "an app may create the vector extension" 1 "$(sql other 'CREATE EXTENSION IF NOT EXISTS vector' >/dev/null && sql other "SELECT count(*) FROM pg_extension WHERE extname = 'vector'")"
 check "another app gets a database without the first app's tables" "" "$(sql other "SELECT to_regclass('notes')")"
 
 check "make dbs-redis gives the first app database 1" "redis://localhost:$DBS_REDIS_PORT/1" "$(mk dbs-redis 2>/dev/null)"

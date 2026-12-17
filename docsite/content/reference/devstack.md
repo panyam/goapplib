@@ -45,11 +45,13 @@ Grafana's login is `admin` / `admin`, and anonymous visitors are admins too. Tha
 
 ## Postgres and Redis
 
-`make dbs` starts `postgres:18` as `devstack-postgres` and creates the database `notes` the first time. It applies each `deploy/dbs/*.sql` in name order, runs `DBS_MIGRATE` if the app sets one, and prints the database's URL alone on stdout:
+`make dbs` starts `pgvector/pgvector:pg18` as `devstack-postgres` and creates the database `notes` the first time. It applies each `deploy/dbs/*.sql` in name order, runs `DBS_MIGRATE` if the app sets one, and prints the database's URL alone on stdout:
 
 ```
 postgres://postgres:postgres@localhost:5432/notes?sslmode=disable
 ```
+
+The image is Postgres 18 with pgvector, so a seed may run `CREATE EXTENSION vector`.
 
 To run the app against it, a target takes the URL from the script:
 

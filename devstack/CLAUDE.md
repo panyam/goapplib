@@ -16,4 +16,4 @@ The devstack module, `github.com/panyam/goapplib/devstack`: the local stacks eve
 - The Postgres image's first start runs a server on its socket alone, so `dbs` waits with `pg_isready -h 127.0.0.1`.
 - `redis-cli` exits 0 when a command fails, so `dbs` reads its replies for `ERR`.
 - make expands `$DATABASE_URL` in `DBS_MIGRATE`, so a Makefile writes `$$DATABASE_URL`.
-- The package mentions no app by name. Keep consumer names out of its code, docs, commits and PRs.
+- The package mentions no app by name. Keep consumer names out of its code and docs.

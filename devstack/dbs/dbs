@@ -12,6 +12,8 @@
 # Each container joins the docker network devstack, as postgres and redis, so a compose stack that
 # names devstack as an external network reaches them by those names.
 #
+# Postgres is pgvector's image of Postgres 18, so an app's seed may CREATE EXTENSION vector.
+#
 # Apps stay apart by database: each app gets a Postgres database named after it, and a Redis
 # database number that db 0 records in the hash devstack:apps. Only the URL goes to stdout, so
 # $(shell dbs db APP) in a Makefile captures it.
@@ -33,7 +35,7 @@ set -eu
 
 pg=${DBS_PG_NAME:-devstack-postgres}
 pg_volume=${DBS_PG_VOLUME:-devstack-postgres-data}
-pg_image=${DBS_PG_IMAGE:-postgres:18}
+pg_image=${DBS_PG_IMAGE:-pgvector/pgvector:pg18}
 pg_port=${DBS_PG_PORT:-5432}
 pg_password=${DBS_PG_PASSWORD:-postgres}
 rd=${DBS_REDIS_NAME:-devstack-redis}
