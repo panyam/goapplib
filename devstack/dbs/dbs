@@ -9,6 +9,9 @@
 #   dbs reset APP [DIR]           empty APP's Postgres and Redis databases, then seed them again
 #   dbs psql APP                  open psql on APP's database
 #
+# Each container joins the docker network devstack, as postgres and redis, so a compose stack that
+# names devstack as an external network reaches them by those names.
+#
 # Apps stay apart by database: each app gets a Postgres database named after it, and a Redis
 # database number that db 0 records in the hash devstack:apps. Only the URL goes to stdout, so
 # $(shell dbs db APP) in a Makefile captures it.
@@ -24,7 +27,8 @@
 #   DBS_PG_NAME (devstack-postgres), DBS_PG_VOLUME (devstack-postgres-data), DBS_PG_IMAGE,
 #   DBS_PG_PORT (5432), DBS_PG_PASSWORD (postgres), DBS_REDIS_NAME (devstack-redis),
 #   DBS_REDIS_VOLUME (devstack-redis-data), DBS_REDIS_IMAGE, DBS_REDIS_PORT (6379),
-#   DBS_REDIS_DATABASES (64), DBS_WAIT (seconds to wait for each server, 60)
+#   DBS_REDIS_DATABASES (64), DBS_WAIT (seconds to wait for each server, 60),
+#   DEVSTACK_NETWORK (devstack)
 set -eu
 
 pg=${DBS_PG_NAME:-devstack-postgres}
@@ -38,6 +42,7 @@ rd_image=${DBS_REDIS_IMAGE:-redis:8}
 rd_port=${DBS_REDIS_PORT:-6379}
 rd_databases=${DBS_REDIS_DATABASES:-64}
 wait=${DBS_WAIT:-60}
+network=${DEVSTACK_NETWORK:-devstack}
 
 die() { echo "dbs: $*" >&2; exit 1; }
 say() { echo "dbs: $*" >&2; }
@@ -47,19 +52,24 @@ state() {
   if s=$(docker inspect -f '{{.State.Status}}' "$1" 2>/dev/null); then echo "$s"; else echo absent; fi
 }
 
-# start NAME VOLUME IMAGE PORT:CPORT [docker run args...] -- [command...]
+# start NAME VOLUME IMAGE PORT:CPORT ALIAS [docker run args...]: returns 1 when it was running.
 start() {
-  name=$1 volume=$2 image=$3 ports=$4
-  shift 4
+  name=$1 volume=$2 image=$3 ports=$4 alias=$5
+  shift 5
   case $(state "$name") in
     running) return 1 ;;
-    absent) docker run -d --name "$name" -v "$volume:/data" -p "$ports" "$@" >/dev/null || die "docker run $image failed" ;;
+    absent)
+      docker network inspect "$network" >/dev/null 2>&1 || docker network create "$network" >/dev/null ||
+        die "docker network create $network failed"
+      docker run -d --name "$name" -v "$volume:/data" -p "$ports" \
+        --network "$network" --network-alias "$alias" "$@" >/dev/null || die "docker run $image failed"
+      ;;
     *) docker start "$name" >/dev/null || die "docker start $name failed" ;;
   esac
 }
 
 pg_up() {
-  if start "$pg" "$pg_volume" "$pg_image" "$pg_port:5432" \
+  if start "$pg" "$pg_volume" "$pg_image" "$pg_port:5432" postgres \
     -e POSTGRES_PASSWORD="$pg_password" -e PGDATA=/data/pgdata "$pg_image"; then
     say "started $pg"
   fi
@@ -74,7 +84,7 @@ pg_up() {
 }
 
 rd_up() {
-  if start "$rd" "$rd_volume" "$rd_image" "$rd_port:6379" \
+  if start "$rd" "$rd_volume" "$rd_image" "$rd_port:6379" redis \
     "$rd_image" redis-server --appendonly yes --dir /data --databases "$rd_databases"; then
     say "started $rd"
   fi

@@ -8,11 +8,12 @@ dbs="sh ../../../devstack/dbs/dbs"
 port() { python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 export DBS_PG_NAME="devstack-postgres-exercise-$$" DBS_PG_VOLUME="devstack-postgres-exercise-$$"
 export DBS_REDIS_NAME="devstack-redis-exercise-$$" DBS_REDIS_VOLUME="devstack-redis-exercise-$$"
-export DBS_PG_PORT=$(port) DBS_REDIS_PORT=$(port)
+export DBS_PG_PORT=$(port) DBS_REDIS_PORT=$(port) DEVSTACK_NETWORK="devstack-exercise-$$"
 work=$(mktemp -d)
 cleanup() {
   docker rm -f "$DBS_PG_NAME" "$DBS_REDIS_NAME" >/dev/null 2>&1
   docker volume rm "$DBS_PG_VOLUME" "$DBS_REDIS_VOLUME" >/dev/null 2>&1
+  docker network rm "$DEVSTACK_NETWORK" >/dev/null 2>&1
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -30,6 +31,10 @@ mk() { make -s -C app "$@" DBS_SEEDS="$work/seeds"; }
 $dbs up >/dev/null 2>&1 && $dbs up >/dev/null 2>&1
 check "dbs up twice runs one Postgres" 1 "$(containers "$DBS_PG_NAME")"
 check "dbs up twice runs one Redis" 1 "$(containers "$DBS_REDIS_NAME")"
+check "a container on the network reaches Postgres as postgres" 1 \
+  "$(docker run --rm --network "$DEVSTACK_NETWORK" postgres:18 pg_isready -q -h postgres -U postgres >/dev/null 2>&1 && echo 1)"
+check "a container on the network reaches Redis as redis" PONG \
+  "$(docker run --rm --network "$DEVSTACK_NETWORK" redis:8 redis-cli -h redis ping 2>/dev/null | tr -d '\r')"
 
 url=$(mk dbs DBS_MIGRATE="echo \"\$\$DATABASE_URL\" > $work/migrated" 2>/dev/null)
 check "make dbs prints the URL alone" "postgres://postgres:postgres@localhost:$DBS_PG_PORT/exercise-demo?sslmode=disable" "$url"

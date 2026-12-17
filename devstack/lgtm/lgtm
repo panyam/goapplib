@@ -6,17 +6,22 @@
 #   lgtm status                  say whether it's running, and its URLs
 #   lgtm dashboards APP DIR      up, then load DIR/*.json into Grafana's folder APP, overwriting
 #
+# The container joins the docker network devstack as lgtm and otel-collector, so a compose stack
+# that names devstack as an external network sends to http://otel-collector:4318.
+#
 # Apps stay apart by service.name, which each app's telemetry sets and each dashboard filters on.
 # The module cache drops the executable bit, so lgtm.mk runs this with sh.
 #
 # The environment can move it, as the exercise does:
-#   LGTM_NAME (goapplib-lgtm), LGTM_VOLUME (goapplib-lgtm-data), LGTM_IMAGE,
+#   LGTM_NAME (devstack-lgtm), LGTM_VOLUME (devstack-lgtm-data), LGTM_IMAGE,
 #   LGTM_GRAFANA_PORT (3000), LGTM_OTLP_GRPC_PORT (4317), LGTM_OTLP_HTTP_PORT (4318),
-#   LGTM_AUTH (admin:admin), LGTM_WAIT (seconds to wait for Grafana, 120)
+#   LGTM_AUTH (admin:admin), LGTM_WAIT (seconds to wait for Grafana, 120),
+#   DEVSTACK_NETWORK (devstack)
 set -eu
 
-name=${LGTM_NAME:-goapplib-lgtm}
-volume=${LGTM_VOLUME:-goapplib-lgtm-data}
+name=${LGTM_NAME:-devstack-lgtm}
+volume=${LGTM_VOLUME:-devstack-lgtm-data}
+network=${DEVSTACK_NETWORK:-devstack}
 image=${LGTM_IMAGE:-grafana/otel-lgtm:0.42.0}
 grafana_port=${LGTM_GRAFANA_PORT:-3000}
 grpc_port=${LGTM_OTLP_GRPC_PORT:-4317}
@@ -36,7 +41,10 @@ up() {
   case $(state) in
     running) return 0 ;;
     absent)
+      docker network inspect "$network" >/dev/null 2>&1 || docker network create "$network" >/dev/null ||
+        die "docker network create $network failed"
       docker run -d --name "$name" -v "$volume:/data" \
+        --network "$network" --network-alias lgtm --network-alias otel-collector \
         -p "$grafana_port:3000" -p "$grpc_port:4317" -p "$http_port:4318" \
         "$image" >/dev/null || die "docker run $image failed"
       ;;
