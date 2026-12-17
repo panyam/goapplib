@@ -34,6 +34,7 @@ $("#run").addEventListener("click", () => {
     $("#findings").innerHTML = FINDINGS.map((f) => `<li data-id="${f.id}"><b>${f.id}</b> ${f.text}</li>`).join("");
     $("#findings").hidden = false;
     $("#run").textContent = "Run checks";
+    $(".clear").disabled = false;
     bus.emit("checksRun", { count: FINDINGS.length });
   }, 600);
 });
@@ -46,4 +47,14 @@ $("#findings").addEventListener("click", (e) => {
   app.selected = f.id;
   $("#details").textContent = f.detail;
   bus.emit("findingSelected", { id: f.id });
+});
+
+// Clear has no id or data attribute, as many buttons in a real app don't, so a walk finds it by its role and name.
+$(".clear").addEventListener("click", () => {
+  $("#findings").replaceChildren();
+  $("#findings").hidden = true;
+  $("#details").textContent = "Pick a finding to see its details.";
+  $(".clear").disabled = true;
+  app.selected = null;
+  bus.emit("findingsCleared");
 });

@@ -21,6 +21,8 @@ export interface PanelView {
   text: string;
   next: boolean;
   showMe: boolean;
+  /** Whether input outside the holes stops at the dim layer. */
+  block: boolean;
 }
 
 const STYLE_ATTR = "data-tsappkit-tour-style";
@@ -30,6 +32,7 @@ const STYLE_ATTR = "data-tsappkit-tour-style";
 const CSS = `
 .tsappkit-tour { position: fixed; inset: 0; z-index: var(--tsappkit-tour-z, 2147483000); pointer-events: none; }
 .tsappkit-tour-dim { position: absolute; inset: 0; pointer-events: auto; background: var(--tsappkit-tour-dim, rgba(2, 6, 23, .6)); }
+.tsappkit-tour[data-tour-block="false"] .tsappkit-tour-dim { pointer-events: none; }
 .tsappkit-tour-ring { position: absolute; pointer-events: none; border-radius: var(--tsappkit-tour-ring-radius, 6px);
   box-shadow: 0 0 0 2px var(--tsappkit-tour-accent, #3b82f6); }
 .tsappkit-tour-panel { position: absolute; pointer-events: auto; box-sizing: border-box;
@@ -115,6 +118,7 @@ export class TourOverlay {
   /** Puts a step's text and buttons in the panel. */
   show(step: string, view: PanelView): void {
     this.root.dataset.tourStep = step;
+    this.root.dataset.tourBlock = String(view.block);
     this.count.textContent = `${view.index + 1} of ${view.count}`;
     this.title.textContent = view.title ?? "";
     this.title.hidden = !view.title;

@@ -72,7 +72,7 @@ A tour can use `dom` steps throughout, which is how to tour an app that sends no
 
 ## The overlay
 
-The dimmed layer blocks pointer and wheel input outside the holes. Input inside a hole reaches the real element with its hover, focus and drag intact, because the holes are cut with an even-odd `clip-path` and a clipped-away area isn't hit-tested. Keyboard input isn't blocked, so a reader can still Tab to the rest of the page. Holes that overlap (padded table rows always do) are merged first, so they don't dim each other. The holes follow their targets when the layout moves, and the panel sits beside them, clear of every hole, or pinned to the bottom or top of a viewport under 600 px wide.
+The dimmed layer blocks pointer and wheel input outside the holes. Input inside a hole reaches the real element with its hover, focus and drag intact, because the holes are cut with an even-odd `clip-path` and a clipped-away area isn't hit-tested. Keyboard input isn't blocked, so a reader can still Tab to the rest of the page. A step with `block: false` keeps the dimming and the spotlight, and lets pointer and wheel input through everywhere. Holes that overlap (padded table rows always do) are merged first, so they don't dim each other. The holes follow their targets when the layout moves, and the panel sits beside them, clear of every hole, or pinned to the bottom or top of a viewport under 600 px wide.
 
 Theme it with custom properties on `:root` or `.tsappkit-tour`:
 
@@ -105,7 +105,7 @@ The panel shows the caption and the close button only. When the step's `advanceO
 
 `onAdvance` works without `scripted` too. It runs on each `advanceOn` match, just before the tour moves on, so an app can log a reader's progress. Pressing Next doesn't run it.
 
-The overlay still blocks pointer input outside the holes, and that includes a driver's clicks. So a step whose driver clicks something should name it in `target`. The audience then sees where the click lands as well.
+The overlay still blocks pointer input outside the holes, and that includes a driver's clicks. A driver can add the element it's about to click to the step's target for that moment, as tsappkit-walk does. When a step clicks all over the page, it can set `block: false` instead.
 
 ### Loading it into a page that doesn't bundle tsappkit
 

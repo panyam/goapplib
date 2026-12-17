@@ -49,9 +49,41 @@ describe("installPage", () => {
     const t = FakeTour.made[0];
     expect(t.opts.scripted).toBe(true);
     expect(t.at).toBe(1);
-    expect(t.steps[0].target).toBeUndefined();
+    expect(t.steps[0].target()).toEqual([]);
     expect(t.steps[1].target()).toEqual(["open-button", "li1", "li2"]);
     expect(t.steps[1].advanceOn).toEqual({ event: "reportOpened" });
+  });
+
+  it("adds the rectangles the driver is about to click to every step's holes, until it clears them", () => {
+    const { side } = fakeWindow();
+    side.show(steps, 0);
+    const box = { x: 10, y: 20, width: 30, height: 40 };
+    side.reach([box]);
+    const [intro, open] = FakeTour.made[0].steps;
+    expect(intro.target()).toEqual([box]);
+    expect(open.target()).toEqual(["open-button", "li1", "li2", box]);
+    side.reach([]);
+    expect(intro.target()).toEqual([]);
+    side.reach([box]);
+    side.show(steps, 1);
+    expect(FakeTour.made[1].steps[0].target()).toEqual([]);
+  });
+
+  it("adds the boxes Node found for a located target to the live step's holes", () => {
+    const { side } = fakeWindow();
+    const located = [{ id: "menu", text: "", located: true as const }, { id: "after", text: "" }];
+    side.show(located, 0);
+    const box = { x: 1, y: 2, width: 3, height: 4 };
+    side.located([box]);
+    const [menu, after] = FakeTour.made[0].steps;
+    expect(menu.target()).toEqual([box]);
+    expect(after.target()).toEqual([]);
+  });
+
+  it("passes block to the tour", () => {
+    const { side } = fakeWindow();
+    side.show([{ id: "a", text: "", block: false }, { id: "b", text: "" }], 0);
+    expect(FakeTour.made[0].steps.map((s: any) => s.block)).toEqual([false, undefined]);
   });
 
   it("matches an equals against the payload's fields, nested ones too", () => {

@@ -67,6 +67,12 @@ export interface TourStep<E> {
    * as a reader would, so the step still advances on the app's event rather than on the button.
    */
   doItForMe?: () => void;
+  /**
+   * Whether input outside the holes stops at the dim layer. Defaults to true. `false` keeps the
+   * dimming and the spotlight but lets every click and scroll through to the page, for a step whose
+   * action wanders beyond what it spotlights. The panel and Esc still work.
+   */
+  block?: boolean;
 }
 
 /** Why a tour ended: its last step finished, the reader closed it, or the reader went off path. */
@@ -135,7 +141,8 @@ const caf: (id: number) => void =
  * UI itself.
  *
  * Esc and the panel's close button end any tour. Input outside the holes (pointer and wheel) is
- * blocked; keyboard input isn't, so a reader can still Tab to the rest of the page.
+ * blocked, unless the step sets `block: false`; keyboard input isn't, so a reader can still Tab to
+ * the rest of the page.
  */
 export class Tour<E extends object = Record<string, any>> {
   private at = -1;
@@ -247,6 +254,7 @@ export class Tour<E extends object = Record<string, any>> {
       text: step.text,
       next: !this.options.scripted && !step.advanceOn,
       showMe: !this.options.scripted && !!step.doItForMe,
+      block: step.block !== false,
     });
     this.measure();
     this.options.onStep?.(step, at);

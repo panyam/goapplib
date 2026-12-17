@@ -43,14 +43,16 @@ const reload = {
 };
 
 const checked = await walk([...steps, reload], { ...base, mode: "check", out: out + "check" });
-check("check-mode-passes", ids(checked) === "intro,load,run,pick,details,reload", `steps: ${ids(checked)}`);
+check("check-mode-passes", ids(checked) === "intro,load,run,pick,details,clear,reload", `steps: ${ids(checked)}`);
 
-const from = await walk(steps, { ...base, mode: "check", from: 5, out: out + "from" });
+// Clear needs the findings an earlier step makes, so the runs that start at step 5 stop before it.
+const upToDetails = steps.filter((s) => s.id !== "clear");
+const from = await walk(upToDetails, { ...base, mode: "check", from: 5, out: out + "from" });
 check("from-starts-there", ids(from) === "details", `steps: ${ids(from)}`);
 
 // A step for the presenter's own machine runs on a file: URL and is skipped when the run says it's remote.
 const localStep = { id: "local", text: "Open the netlist in your editor.", localOnly: true };
-const here5 = (local) => walk([...steps, localStep], { ...base, mode: "check", from: 5, local, out: out + "local" });
+const here5 = (local) => walk([...upToDetails, localStep], { ...base, mode: "check", from: 5, local, out: out + "local" });
 const [onLocal, onRemote] = [await here5(undefined), await here5(false)];
 const shown = (r) => r.steps.map((s) => (s.skipped ? `${s.id} skipped` : s.id)).join(",");
 check("local-only-steps", shown(onLocal) === "details,local" && shown(onRemote) === "details,local skipped", `local: ${shown(onLocal)}; remote: ${shown(onRemote)}`);
@@ -71,14 +73,117 @@ const guide = recorded.guide && existsSync(recorded.guide) ? readFileSync(record
 const pictures = [...guide.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)].map((m) => m[1]);
 const onDisk = pictures.filter((p) => existsSync(out + "record/" + decodeURI(p))).length;
 const clickShots = [...guide.matchAll(/!\[Where to click\]/g)].length;
-check("record-writes-guide", guide.startsWith("# Design checks") && pictures.length === 7 && clickShots === 2 && onDisk === 7,
+check("record-writes-guide", guide.startsWith("# Design checks") && pictures.length === 9 && clickShots === 3 && onDisk === 9,
   `${pictures.length} picture(s) in guide.md, ${clickShots} of them click shots, ${onDisk} on disk`);
 check("record-draws-pointer", seen.pointer === true, `pointer on the page: ${seen.pointer}`);
 check("scripted-panel", seen.buttons?.join() === "close", `panel buttons: ${seen.buttons?.join(", ")}`);
 
-// The run step spotlights the details pane and clicks Run checks, which the overlay covers.
-const blocked = await failure(walk(replace("run", { target: "#details" }), { ...base, mode: "check", out: out + "blocked" }));
-check("click-outside-spotlight-fails", blocked.step === "run" && blocked.message.includes("the tour's overlay covers #run"), blocked.message.split("\n")[0]);
+// The run step spotlights the details pane and clicks Run checks outside it. b.click opens a hole
+// where it clicks, so the click reaches the page. A raw page.click doesn't, and still fails.
+const outside = await walk(replace("run", { target: "#details" }), { ...base, mode: "check", out: out + "outside" });
+check("driver-click-outside-spotlight", ids(outside) === "intro,load,run,pick,details,clear", `steps: ${ids(outside)}`);
+const blocked = await failure(walk(replace("run", { target: "#details", click: undefined, run: (b) => b.page.click("#run", { timeout: 1500 }) }), { ...base, mode: "check", out: out + "blocked" }));
+check("raw-click-outside-spotlight-fails", blocked.step === "run" && blocked.message.includes("Timeout 1500ms"), blocked.message.split("\n")[0]);
+
+// block: false lets the same raw click through, on one step or as the walk's default.
+const unblocked = await walk(replace("run", { target: "#details", click: undefined, block: false, run: (b) => b.page.click("#run", { timeout: 1500 }) }), { ...base, mode: "check", out: out + "unblocked" });
+check("block-false-lets-raw-click-through", ids(unblocked) === "intro,load,run,pick,details,clear", `steps: ${ids(unblocked)}`);
+
+// A target written as a locator: Node finds Clear by its role and name, and the tour cuts one hole for it.
+const holes = (b) => b.page.evaluate(() => document.querySelector(".tsappkit-tour")?.dataset.tourHoles);
+const located = await walk(replace("clear", {
+  target: (page) => page.getByRole("button", { name: "Clear" }),
+  run: async (b) => {
+    await b.until(async () => (await holes(b)) === "1", "one hole round Clear", 3000);
+    await b.click(b.page.getByRole("button", { name: "Clear" }));
+  },
+}), { ...base, mode: "check", out: out + "located" });
+check("located-target", ids(located) === "intro,load,run,pick,details,clear", `steps: ${ids(located)}`);
+
+// A profile kept between walks: the first walk signs in, and the second still is.
+const profile = out + "profile";
+const signIn = { id: "sign-in", text: "Sign in.", run: (b) => b.page.evaluate(() => localStorage.setItem("signedIn", "ada")) };
+let signedIn = null;
+const look = { id: "look", text: "Still signed in.", before: async (b) => (signedIn = await b.page.evaluate(() => localStorage.getItem("signedIn"))) };
+await walk([signIn], { ...base, mode: "check", userDataDir: profile, out: out + "profile1" });
+await walk([look], { ...base, mode: "check", userDataDir: profile, out: out + "profile2" });
+check("saved-sign-in", signedIn === "ada", `signed in on the second walk: ${signedIn}`);
+
+// context reaches the browser context, and viewport null lets the page follow the window.
+let seenCtx = {};
+const ctxStep = { id: "ctx", text: "", before: async (b) => (seenCtx = { lang: await b.page.evaluate(() => navigator.language), viewport: b.page.viewportSize() }) };
+await walk([ctxStep], { ...base, mode: "check", viewport: null, context: { locale: "fr-FR" }, out: out + "ctx" });
+check("context-options", seenCtx.lang === "fr-FR" && seenCtx.viewport === null, `language ${seenCtx.lang}, viewport ${JSON.stringify(seenCtx.viewport)}`);
+
+// Live mode, headless, with the presenter's answers scripted. The run step fails on its first try,
+// and r retries it. The pick step never gets its event, the page says it needs a hand, and s skips it.
+let tries = 0;
+let caption = "";
+let page;
+const answers = [];
+const flaky = steps.map((s) => {
+  if (s.id === "run") return { ...s, click: undefined, run: async (b) => { page = b.page; if (++tries === 1) throw new Error("not yet"); await b.click("#run"); } };
+  if (s.id === "pick") return { ...s, advanceOn: "neverHappens", timeout: 500 };
+  return s;
+});
+const ask = async (q) => {
+  if (!q.includes("r to retry")) return "";
+  caption = await page.evaluate(() => document.querySelector(".tsappkit-tour-text")?.textContent);
+  const blocked = await page.evaluate(() => document.querySelector(".tsappkit-tour")?.dataset.tourBlock);
+  answers.push(`${caption} [block ${blocked}]`);
+  // The first failure gets an answer it doesn't know, then r. The second failure gets s.
+  return ["x", "r", "s"][answers.length - 1] ?? "q";
+};
+const live = await walk(flaky, { ...base, mode: "live", pace: testPace, ask, out: out + "live" });
+const pick = live.steps.find((s) => s.id === "pick");
+check("live-failure-retry-and-skip",
+  tries === 2 && ids(live) === "intro,load,run,pick,details,clear" && pick.skipped && pick.failed === "no neverHappens within 0.5s"
+    && answers.length === 3 && answers.at(-1) === "Step 4 needs a hand: no neverHappens within 0.5s [block false]",
+  `tries ${tries}, steps ${ids(live)}, pick ${JSON.stringify(pick)}, asked on: ${answers.join(" | ")}`);
+
+// A caption chosen in before: the intro counts the findings, and the page and the result show the
+// caption for none. The recorded guide uses it too.
+const onPage = (b) => b.page.evaluate(() => document.querySelector(".tsappkit-tour-text")?.textContent);
+let introShown = "";
+const counted = replace("intro", {
+  before: (b) => b.page.locator("#findings li").count(),
+  text: (n) => (n ? `This report already lists ${n} findings.` : "An empty report: no netlist yet."),
+  run: async (b) => (introShown = await onPage(b)),
+});
+const chosen = await walk(counted, { ...base, mode: "record", pace: testPace, video: false, out: out + "chosen" });
+const chosenGuide = chosen.guide ? readFileSync(chosen.guide, "utf8") : "";
+check("caption-from-before",
+  introShown === "An empty report: no netlist yet." && chosen.steps[0].text === introShown && chosenGuide.includes("## 1. Design checks\n\nAn empty report: no netlist yet.\n"),
+  `on the page: ${introShown}; in the result: ${chosen.steps[0].text}`);
+
+// A remote run shows a localOnly step's remoteText in its place.
+let livePage;
+const captions = [];
+const remoteStep = { id: "local", text: "Open the netlist in your editor.", localOnly: true, remoteText: "Ask someone with the repo to open the netlist." };
+const remote = await walk([{ id: "first", text: "First.", before: (b) => (livePage = b.page) }, remoteStep, { id: "after", text: "After." }], {
+  ...base, mode: "live", pace: testPace, local: false, out: out + "remote",
+  ask: async () => (captions.push(await livePage.evaluate(() => document.querySelector(".tsappkit-tour-text")?.textContent)), ""),
+});
+check("remote-text", captions.join(" | ") === "First. | Ask someone with the repo to open the netlist. | After." && shown(remote) === "first,local skipped,after",
+  `captions: ${captions.join(" | ")}; steps: ${shown(remote)}`);
+
+// A step that opens a second tab: the tour shows the step there too, and b.on drives it.
+let docsSeen = {};
+const docsStep = {
+  id: "docs",
+  text: "The docs open in a new tab.",
+  target: "#nets",
+  run: async (b) => {
+    const [docs] = await Promise.all([b.page.context().waitForEvent("page"), b.click("a.docs")]);
+    await docs.waitForLoadState();
+    const step = () => docs.evaluate(() => document.querySelector(".tsappkit-tour")?.dataset.tourStep);
+    await b.until(async () => (await step()) === "docs", "the caption on the docs tab", 5000);
+    await b.on(docs).click(docs.getByRole("button", { name: "Mark as read" }));
+    docsSeen = { step: await step(), button: await docs.locator("body > button").textContent() };
+  },
+};
+await walk([steps[0], docsStep], { ...base, mode: "check", out: out + "tabs" });
+check("second-tab", docsSeen.step === "docs" && docsSeen.button === "Read", `on the docs tab: ${JSON.stringify(docsSeen)}`);
 
 const silent = await failure(walk(replace("run", { advanceOn: "neverHappens", timeout: 1500 }), { ...base, mode: "check", out: out + "silent" }));
 check("missing-event-fails", silent.step === "run" && silent.message.includes("no neverHappens within 1.5s") && existsSync(silent.screenshot ?? ""), silent.message);

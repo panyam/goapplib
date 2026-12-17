@@ -2,11 +2,11 @@ import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, join } from "node:path";
 import { createInterface } from "node:readline/promises";
-import { chromium, type LaunchOptions, type Page } from "playwright-core";
+import { chromium, type Browser, type BrowserContext, type BrowserContextOptions, type LaunchOptions, type Locator, type Page } from "playwright-core";
 import { guideMarkdown } from "./guide";
-import { installPage, type PageSide, type ShowResult } from "./page";
+import { installPage, type Box, type PageSide, type ShowResult } from "./page";
 import { readingTime, testPace, viewerPace, type Pace } from "./pace";
-import { eventName, pageHalves, type Browse, type PageStep, type Step } from "./step";
+import { eventName, pageHalves, type Browse, type LocateTarget, type PageStep, type Step } from "./step";
 
 /**
  * How a walk runs. `live` opens a browser and waits for Enter before each step acts. `record` moves
@@ -28,7 +28,7 @@ export interface WalkOptions {
   out?: string;
   /**
    * The path of tsappkit's `tour.iife.js`. Defaults to the one in the installed `@panyam/tsappkit`,
-   * which needs 0.8.37 or later.
+   * which needs 0.8.39 or later.
    */
   tourScript?: string;
   /**
@@ -42,22 +42,54 @@ export interface WalkOptions {
    * `isLocalUrl(url)`.
    */
   local?: boolean;
-  /** Passed to Playwright's `chromium.launch`. `headless` defaults to true in check mode only. */
+  /**
+   * Passed to Playwright's `chromium.launch`. `headless` defaults to true in check mode only.
+   * `channel: "chrome"` runs the installed Google Chrome rather than Playwright's Chromium.
+   */
   launch?: LaunchOptions;
-  /** Defaults to 1280 by 800. */
-  viewport?: { width: number; height: number };
+  /**
+   * A browser profile directory to keep between walks, so a sign-in made once (by hand, or by an
+   * earlier walk) is still there. The walk then opens the profile with Playwright's
+   * `launchPersistentContext`. Two walks can't use one profile at once.
+   */
+  userDataDir?: string;
+  /**
+   * Passed to the browser context, after the walk's own viewport and video settings, so it wins. A
+   * saved sign-in goes here as `storageState`.
+   */
+  context?: BrowserContextOptions;
+  /**
+   * Defaults to 1280 by 800. `null` lets the page follow the window, for a presenter who resizes it
+   * on stage. A recording with `null` records at 1280 by 800.
+   */
+  viewport?: { width: number; height: number } | null;
   /** Whether record mode saves a video. Defaults to true. It needs Playwright's ffmpeg. */
   video?: boolean;
   /** The guide's title, in record mode. Defaults to "Walkthrough". */
   title?: string;
+  /**
+   * The `block` of each step that doesn't set its own. Defaults to true: clicks outside the spotlight
+   * stop at the overlay, apart from the walk's own `b.click`. `false` suits an app whose steps click
+   * through locators the walk doesn't see.
+   */
+  block?: boolean;
+  /**
+   * How live mode asks the presenter something and reads the answer. Defaults to a readline prompt
+   * on the terminal. A test passes answers from a list.
+   */
+  ask?: (question: string) => Promise<string>;
   /** Where the walk's lines go. Defaults to `console.log`. */
   log?: (line: string) => void;
 }
 
 /** What a finished walk did. */
 export interface WalkResult {
-  /** Each step from the start, in order. A `localOnly` step skipped on a remote run has `skipped`. */
-  steps: { id: string; ms: number; screenshot?: string; clicks?: string[]; skipped?: true }[];
+  /**
+   * Each step from the start, in order. A `localOnly` step skipped on a remote run has `skipped`. A
+   * live step that failed and that the presenter skipped has `skipped` and `failed`, the cause. A
+   * step that ran has the `text` and `title` it showed, after `before`.
+   */
+  steps: { id: string; ms: number; text?: string; title?: string; screenshot?: string; clicks?: string[]; skipped?: true; failed?: string }[];
   /** In record mode, the Markdown guide beside the screenshots. */
   guide?: string;
   video?: string;
@@ -103,6 +135,19 @@ export function startIndex(steps: readonly { id: string }[], from: number | stri
   return at;
 }
 
+/**
+ * Asks what to do about a live step that failed, until the answer is one it knows: r retries the
+ * step from its `before`, s skips it (the presenter did it by hand), and q quits with the failure.
+ */
+export async function afterFailure(ask: (question: string) => Promise<string>): Promise<"retry" | "skip" | "quit"> {
+  for (;;) {
+    const a = (await ask("    r to retry, s to skip (you did it by hand), q to quit: ")).trim().toLowerCase();
+    if (a === "r" || a === "retry") return "retry";
+    if (a === "s" || a === "skip") return "skip";
+    if (a === "q" || a === "quit") return "quit";
+  }
+}
+
 /** Whether a URL is a file or a server on this machine: localhost, a .localhost name, or a loopback address. */
 export function isLocalUrl(url: string): boolean {
   const u = new URL(url);
@@ -118,11 +163,9 @@ function defaultTourScript(): string {
   try {
     return createRequire(import.meta.url).resolve("@panyam/tsappkit/tour.iife.js");
   } catch {
-    throw new Error("can't find @panyam/tsappkit/tour.iife.js: install @panyam/tsappkit 0.8.37 or later, or pass tourScript");
+    throw new Error("can't find @panyam/tsappkit/tour.iife.js: install @panyam/tsappkit 0.8.39 or later, or pass tourScript");
   }
 }
-
-type Box = { x: number; y: number; width: number; height: number };
 
 // Outlines a box on the page, runs `shoot`, and removes the outline.
 async function outlined(page: Page, box: Box, shoot: () => Promise<unknown>): Promise<void> {
@@ -139,30 +182,76 @@ async function outlined(page: Page, box: Box, shoot: () => Promise<unknown>): Pr
   }
 }
 
-// beforeClick runs with the target's box once the pointer is on it, just before the click.
-function browse(page: Page, pace: Pace, log: (line: string) => void, beforeClick?: (box: Box) => Promise<void>): Browse {
+// What a click names, for error messages: the selector, or Playwright's description of the locator.
+const describe = (t: string | Locator) => (typeof t === "string" ? t : String(t));
+
+// Waits two frames on the page, so the tour has measured holes changed since the last one.
+const frames = (page: Page) => page.evaluate(() => new Promise<void>((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok()))));
+
+const reach = (page: Page, boxes: Box[]) =>
+  page.evaluate((bs) => ((window as any).__tsappkitWalk as PageSide | undefined)?.reach(bs), boxes);
+
+// Resolves a located target to boxes in Node about every 150 ms, and sends them to the page, until
+// the returned function stops it. A navigation or a closed page skips a round.
+function follow(page: Page, locate: LocateTarget): () => void {
+  let stopped = false;
+  const round = async () => {
+    const found = locate(page);
+    const list = Array.isArray(found) ? found : [found as Locator];
+    const boxes: Box[] = [];
+    for (const l of list) {
+      for (const el of await l.all()) {
+        const box = await el.boundingBox().catch(() => null);
+        if (box) boxes.push(box);
+      }
+    }
+    if (!stopped) await page.evaluate((bs) => ((window as any).__tsappkitWalk as PageSide | undefined)?.located(bs), boxes);
+  };
+  void (async () => {
+    while (!stopped) {
+      await round().catch(() => {});
+      await sleep(150);
+    }
+  })();
+  return () => {
+    stopped = true;
+  };
+}
+
+// beforeClick runs with the page and the target's box once the pointer is on it, just before the click.
+function browse(page: Page, pace: Pace, log: (line: string) => void, beforeClick?: (page: Page, box: Box) => Promise<void>): Browse {
   const b: Browse = {
     page,
     pace,
-    async click(selector) {
-      const el = page.locator(selector).first();
+    on(other) {
+      return browse(other, pace, log, beforeClick);
+    },
+    async click(target) {
+      const el = (typeof target === "string" ? page.locator(target) : target).first();
       await el.scrollIntoViewIfNeeded({ timeout: 10_000 });
       const box = await el.boundingBox();
       if (box) await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: Math.max(1, pace.moveSteps) });
-      if (box && beforeClick) await beforeClick(box);
+      if (box && beforeClick) await beforeClick(page, box);
+      // The driver's own click always reaches the page: a hole opens where it clicks, and closes after.
+      if (box) {
+        await reach(page, [box]);
+        await frames(page);
+      }
       try {
         await el.click({ timeout: 10_000 });
       } catch (e) {
         // Playwright puts the cause deep in its call log, under a first line that says only "Timeout".
         const log = e instanceof Error ? e.message : "";
         if (/tsappkit-tour[\s\S]*intercepts pointer events/.test(log)) {
-          throw new Error(`the tour's overlay covers ${selector}, so the click can't reach it: put it in the step's target`);
+          throw new Error(`the tour's overlay covers ${describe(target)}, so the click can't reach it`);
         }
         throw e;
+      } finally {
+        if (box) await reach(page, []).catch(() => {});
       }
     },
-    async type(selector, text) {
-      await b.click(selector);
+    async type(target, text) {
+      await b.click(target);
       await page.keyboard.type(text, { delay: pace.typeDelay });
     },
     async press(key) {
@@ -200,40 +289,67 @@ function browse(page: Page, pace: Pace, log: (line: string) => void, beforeClick
  * Runs the steps in order, in a browser, with a scripted Tour showing each one. For each step it
  * runs `before`, shows the caption, waits for Enter in live mode or for the reading time in record
  * mode, runs `run`, and waits for `advanceOn`. A navigation drops the tour, so the walk shows the
- * step again on each page load. The first step that throws, or whose event doesn't come within its
- * `timeout`, rejects the walk with a `WalkError` and a screenshot.
+ * step again on each page load. In check and record mode, the first step that throws, or whose event
+ * doesn't come within its `timeout`, rejects the walk with a `WalkError` and a screenshot. In live
+ * mode the caption says the step needs a hand, clicks reach the whole page, and the terminal asks
+ * whether to retry the step, skip it or quit (see `afterFailure`).
  */
 export async function walk(steps: readonly Step[], options: WalkOptions): Promise<WalkResult> {
-  const halves = pageHalves(steps);
+  const halves = pageHalves(steps).map((h) => (h.block === undefined && options.block !== undefined ? { ...h, block: options.block } : h));
   let at = startIndex(steps, options.from);
   const { mode } = options;
   const pace = options.pace ?? (mode === "check" ? testPace : viewerPace);
   const out = options.out ?? "walk-out";
   const bus = options.bus ?? "appBus";
   const log = options.log ?? ((line: string) => console.log(line));
-  const viewport = options.viewport ?? { width: 1280, height: 800 };
+  const viewport = options.viewport === undefined ? { width: 1280, height: 800 } : options.viewport;
   const tourScript = options.tourScript ?? defaultTourScript();
   const video = mode === "record" && options.video !== false;
   const local = options.local ?? isLocalUrl(options.url);
   mkdirSync(out, { recursive: true });
 
-  const browser = await chromium.launch({ headless: mode === "check", ...options.launch });
-  const context = await browser.newContext({ viewport, recordVideo: video ? { dir: join(out, ".video"), size: viewport } : undefined });
-  const page = await context.newPage();
-  const rl = mode === "live" ? createInterface({ input: process.stdin, output: process.stdout }) : null;
+  const contextOptions: BrowserContextOptions = {
+    viewport,
+    recordVideo: video ? { dir: join(out, ".video"), size: viewport ?? { width: 1280, height: 800 } } : undefined,
+    ...options.context,
+  };
+  const launch: LaunchOptions = { headless: mode === "check", ...options.launch };
+  let browser: Browser | null = null;
+  let context: BrowserContext;
+  if (options.userDataDir) context = await chromium.launchPersistentContext(options.userDataDir, { ...launch, ...contextOptions });
+  else {
+    browser = await chromium.launch(launch);
+    context = await browser.newContext(contextOptions);
+  }
+  // A persistent context opens with a page of its own.
+  const page = context.pages()[0] ?? (await context.newPage());
+  const rl = mode === "live" && !options.ask ? createInterface({ input: process.stdin, output: process.stdout }) : null;
+  const ask = mode === "live" ? (options.ask ?? ((q: string) => rl!.question(q))) : null;
   const result: WalkResult = { steps: [] };
 
   let waiting: { at: number; done: () => void } | null = null;
-  await page.exposeFunction("__tsappkitWalkAdvanced", (_id: string, i: number) => {
+  // Set on the context, so a tab a step opens gets the tour and reports to Node as the first does.
+  await context.exposeFunction("__tsappkitWalkAdvanced", (_id: string, i: number) => {
     if (waiting && waiting.at === i) waiting.done();
   });
-  await page.exposeFunction("__tsappkitWalkEnded", (reason: string, id: string) => log(`    the tour on ${id} ended on the page (${reason}); the next step shows it again`));
-  await page.addInitScript({ path: tourScript });
-  await page.addInitScript(installPage, { bus, pointer: mode !== "check" });
+  await context.exposeFunction("__tsappkitWalkEnded", (reason: string, id: string) => log(`    the tour on ${id} ended on the page (${reason}); the next step shows it again`));
+  await context.addInitScript({ path: tourScript });
+  await context.addInitScript(installPage, { bus, pointer: mode !== "check" });
 
-  const show = () =>
-    page.evaluate(({ h, i }) => ((window as any).__tsappkitWalk as PageSide).show(h as PageStep[], i), { h: halves as unknown, i: at }) as Promise<ShowResult>;
-  page.on("load", () => void show().catch(() => {}));
+  const showOn = (p: Page, h: readonly PageStep[]) =>
+    p.evaluate(({ h, i }) => ((window as any).__tsappkitWalk as PageSide).show(h as PageStep[], i), { h: h as unknown, i: at }) as Promise<ShowResult>;
+  // Every open tab shows the step, so the caption is on whichever one the presenter has in front.
+  // The first tab's answer says whether the tour started and whether it found the event source.
+  let shownWith: readonly PageStep[] = halves;
+  const show = async (h: readonly PageStep[] = halves) => {
+    shownWith = h;
+    const others = context.pages().filter((p) => p !== page);
+    await Promise.all(others.map((p) => showOn(p, h).catch(() => {})));
+    return showOn(page, h);
+  };
+  const onLoad = (p: Page) => p.on("load", () => void showOn(p, shownWith).catch(() => {}));
+  onLoad(page);
+  context.on("page", onLoad);
 
   const pad = String(steps.length).length;
   const shot = (prefix: string, s: Step, i: number) => join(out, `${prefix}${String(i + 1).padStart(pad, "0")}-${s.id}.png`);
@@ -242,71 +358,107 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
     for (; at < steps.length; at++) {
       const step = steps[at];
       if (step.localOnly && !local) {
-        log(`\n[${at + 1}/${steps.length}] skipped ${step.id}: it runs against a local server only`);
+        if (step.remoteText === undefined) {
+          log(`\n[${at + 1}/${steps.length}] skipped ${step.id}: it runs against a local server only`);
+        } else {
+          // A remote run shows the step's remoteText in its place, with nothing to spotlight or wait for.
+          halves[at] = { id: step.id, text: step.remoteText, ...(halves[at].title === undefined ? {} : { title: halves[at].title }) };
+          await show().catch(() => {});
+          log(`\n[${at + 1}/${steps.length}] ${step.remoteText}\n    (${step.id} runs against a local server only)`);
+          if (ask) await ask("    Enter to go on ");
+          else await sleep(readingTime(pace, step.remoteText));
+        }
         result.steps.push({ id: step.id, ms: 0, skipped: true });
         continue;
       }
-      const clicks: string[] = [];
-      // Record mode shoots each click with its target outlined, for a guide that shows where to click.
-      const clickShot = async (box: Box) => {
-        const path = shot("", step, at).replace(/\.png$/, `-click${clicks.length + 1}.png`);
-        await outlined(page, box, () => page.screenshot({ path }));
-        clicks.push(path);
-      };
-      const b = browse(page, pace, log, mode === "record" ? clickShot : undefined);
-      try {
-        await step.before?.(b);
-        const shown = await show();
-        if ("error" in shown) throw new Error(shown.error);
-        if (step.advanceOn && !shown.bus) throw new Error(`it waits for ${eventName(step.advanceOn)}, but the page has no window.${bus} to hear it on`);
-        log(`\n[${at + 1}/${steps.length}] ${step.title ? `${step.title}: ` : ""}${step.text}`);
-        if (step.notes) log(step.notes.split("\n").map((l) => `    ${l}`).join("\n"));
-        if (rl) await rl.question("    Enter to go on ");
-        else await sleep(readingTime(pace, step.text));
-
-        const t0 = Date.now();
-        let advanced: Promise<void> | null = null;
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        if (step.advanceOn) {
-          const a = step.advanceOn;
-          const event = typeof a === "string" || !a.equals ? eventName(a) : `${a.event} ${JSON.stringify(a.equals)}`;
-          const timeout = step.timeout ?? 30_000;
-          advanced = new Promise<void>((done, fail) => {
-            waiting = { at, done };
-            timer = setTimeout(() => fail(new Error(`no ${event} within ${secs(timeout)}`)), timeout);
-          });
-          advanced.catch(() => {});
-        }
+      for (;;) {
+        const clicks: string[] = [];
+        // Record mode shoots each click with its target outlined, for a guide that shows where to click.
+        const clickShot = async (p: Page, box: Box) => {
+          const path = shot("", step, at).replace(/\.png$/, `-click${clicks.length + 1}.png`);
+          await outlined(p, box, () => p.screenshot({ path }));
+          clicks.push(path);
+        };
+        const b = browse(page, pace, log, mode === "record" ? clickShot : undefined);
+        let unfollow = () => {};
         try {
-          if (step.run) await step.run(b);
-          else if (step.click) await b.click(step.click);
-          await advanced;
-        } finally {
-          waiting = null;
-          clearTimeout(timer);
+          const found = await step.before?.(b);
+          const text = typeof step.text === "function" ? step.text(found) : step.text;
+          const title = typeof step.title === "function" ? step.title(found) : step.title;
+          if (typeof text !== "string" || (title !== undefined && typeof title !== "string")) throw new Error("text and title must come out as strings");
+          halves[at] = { ...halves[at], text, ...(title === undefined ? {} : { title }) };
+          const shown = await show();
+          if ("error" in shown) throw new Error(shown.error);
+          if (typeof step.target === "function") unfollow = follow(page, step.target);
+          if (step.advanceOn && !shown.bus) throw new Error(`it waits for ${eventName(step.advanceOn)}, but the page has no window.${bus} to hear it on`);
+          log(`\n[${at + 1}/${steps.length}] ${title ? `${title}: ` : ""}${text}`);
+          if (step.notes) log(step.notes.split("\n").map((l) => `    ${l}`).join("\n"));
+          if (ask) await ask("    Enter to go on ");
+          else await sleep(readingTime(pace, text));
+
+          const t0 = Date.now();
+          let advanced: Promise<void> | null = null;
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          if (step.advanceOn) {
+            const a = step.advanceOn;
+            const event = typeof a === "string" || !a.equals ? eventName(a) : `${a.event} ${JSON.stringify(a.equals)}`;
+            const timeout = step.timeout ?? 30_000;
+            advanced = new Promise<void>((done, fail) => {
+              waiting = { at, done };
+              timer = setTimeout(() => fail(new Error(`no ${event} within ${secs(timeout)}`)), timeout);
+            });
+            advanced.catch(() => {});
+          }
+          try {
+            if (step.run) await step.run(b);
+            else if (step.click) await b.click(step.click);
+            await advanced;
+          } finally {
+            waiting = null;
+            clearTimeout(timer);
+          }
+          unfollow();
+          const ms = Date.now() - t0;
+          log(`    done in ${ms} ms`);
+          if (pace.settle) await sleep(pace.settle);
+          const record = { id: step.id, ms, text } as WalkResult["steps"][number];
+          if (title !== undefined) record.title = title;
+          if (clicks.length) record.clicks = clicks;
+          if (mode === "record") {
+            record.screenshot = shot("", step, at);
+            await page.screenshot({ path: record.screenshot });
+          }
+          result.steps.push(record);
+          break;
+        } catch (e) {
+          unfollow();
+          const path = shot("failed-", step, at);
+          await page.screenshot({ path }).catch(() => {});
+          const why = e instanceof Error ? e.message.split("\n")[0] : String(e);
+          const failed = new WalkError(`step ${at + 1} (${step.id}): ${why}`, step.id, at, path);
+          if (!ask) throw failed;
+          // Live: say so on the page and in the terminal, let the presenter click through, and ask.
+          log(`    step ${at + 1} needs a hand: ${why}\n    screenshot: ${path}`);
+          const trouble = halves.map((h, i) => (i === at ? { ...h, text: `Step ${at + 1} needs a hand: ${why}`, block: false } : h));
+          await show(trouble).catch(() => {});
+          const choice = await afterFailure(ask);
+          if (choice === "quit") throw failed;
+          if (choice === "skip") {
+            result.steps.push({ id: step.id, ms: 0, skipped: true, failed: why });
+            break;
+          }
         }
-        const ms = Date.now() - t0;
-        log(`    done in ${ms} ms`);
-        if (pace.settle) await sleep(pace.settle);
-        const record = { id: step.id, ms } as WalkResult["steps"][number];
-        if (clicks.length) record.clicks = clicks;
-        if (mode === "record") {
-          record.screenshot = shot("", step, at);
-          await page.screenshot({ path: record.screenshot });
-        }
-        result.steps.push(record);
-      } catch (e) {
-        const path = shot("failed-", step, at);
-        await page.screenshot({ path }).catch(() => {});
-        const why = e instanceof Error ? e.message.split("\n")[0] : String(e);
-        throw new WalkError(`step ${at + 1} (${step.id}): ${why}`, step.id, at, path);
       }
     }
     await page.evaluate(() => ((window as any).__tsappkitWalk as PageSide).end()).catch(() => {});
     if (mode === "record") {
       const entries = result.steps
         .filter((r) => !r.skipped)
-        .map((r) => ({ step: steps.find((s) => s.id === r.id)!, clicks: r.clicks?.map((c) => basename(c)), image: r.screenshot && basename(r.screenshot) }));
+        .map((r) => ({
+          step: { text: r.text ?? "", title: r.title, notes: steps.find((s) => s.id === r.id)!.notes },
+          clicks: r.clicks?.map((c) => basename(c)),
+          image: r.screenshot && basename(r.screenshot),
+        }));
       result.guide = join(out, "guide.md");
       writeFileSync(result.guide, guideMarkdown(options.title ?? "Walkthrough", entries));
     }
@@ -319,7 +471,7 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
       renameSync(recorded, result.video);
     }
     if (video) rmSync(join(out, ".video"), { recursive: true, force: true });
-    await browser.close();
+    await browser?.close();
   }
   return result;
 }
