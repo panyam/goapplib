@@ -1,0 +1,92 @@
+import { describe, expect, it, vi } from "vitest";
+import { installPage, type PageSide } from "./page";
+
+// A stand-in for tsappkit's Tour that records what the page side asked of it.
+class FakeTour {
+  static made: FakeTour[] = [];
+  at = -1;
+  ended: string | null = null;
+  attachedTo: unknown = null;
+  detached = false;
+  constructor(public steps: any[], public opts: any) {
+    FakeTour.made.push(this);
+  }
+  start(at: number) {
+    this.at = at;
+  }
+  attach(source: unknown) {
+    this.attachedTo = source;
+    return () => (this.detached = true);
+  }
+  end(reason: string) {
+    this.ended = reason;
+    this.opts.onEnd?.(reason, this.steps[this.at]);
+  }
+}
+
+const els: Record<string, string[]> = { "#open": ["open-button"], "#menu li": ["li1", "li2"] };
+const fakeWindow = (extra: object = {}) => {
+  FakeTour.made = [];
+  const w: any = {
+    document: { documentElement: {}, querySelectorAll: (sel: string) => els[sel] ?? [] },
+    tsappkit: { Tour: FakeTour },
+    __tsappkitWalkAdvanced: vi.fn(),
+    __tsappkitWalkEnded: vi.fn(),
+    ...extra,
+  };
+  installPage({ bus: "appBus", pointer: false }, w);
+  return { w, side: w.__tsappkitWalk as PageSide };
+};
+const steps = [
+  { id: "intro", text: "Hello." },
+  { id: "open", text: "Open it.", target: ["#open", "#menu li"], advanceOn: "reportOpened" },
+];
+
+describe("installPage", () => {
+  it("builds a scripted tour whose targets are the selectors' elements now", () => {
+    const { side } = fakeWindow({ appBus: { on() {}, off() {} } });
+    expect(side.show(steps, 1)).toEqual({ bus: true });
+    const t = FakeTour.made[0];
+    expect(t.opts.scripted).toBe(true);
+    expect(t.at).toBe(1);
+    expect(t.steps[0].target).toBeUndefined();
+    expect(t.steps[1].target()).toEqual(["open-button", "li1", "li2"]);
+    expect(t.steps[1].advanceOn).toEqual({ event: "reportOpened" });
+  });
+
+  it("tells Node when a step's event matches", () => {
+    const { w, side } = fakeWindow();
+    side.show(steps, 1);
+    FakeTour.made[0].opts.onAdvance(steps[1], 1);
+    expect(w.__tsappkitWalkAdvanced).toHaveBeenCalledWith("open", 1);
+  });
+
+  it("attaches to the app's event source when the page has one", () => {
+    const bus = { on() {}, off() {} };
+    expect(fakeWindow().side.show(steps, 0)).toEqual({ bus: false });
+    const { side } = fakeWindow({ appBus: bus });
+    side.show(steps, 0);
+    expect(FakeTour.made[0].attachedTo).toBe(bus);
+  });
+
+  it("ends the last tour and detaches it before showing again, without reporting that end", () => {
+    const { w, side } = fakeWindow({ appBus: { on() {}, off() {} } });
+    side.show(steps, 0);
+    side.show(steps, 1);
+    expect(FakeTour.made[0].ended).toBe("done");
+    expect(FakeTour.made[0].detached).toBe(true);
+    expect(w.__tsappkitWalkEnded).not.toHaveBeenCalled();
+  });
+
+  it("reports a tour the reader ended, such as off path", () => {
+    const { w, side } = fakeWindow();
+    side.show(steps, 1);
+    FakeTour.made[0].end("offPath");
+    expect(w.__tsappkitWalkEnded).toHaveBeenCalledWith("offPath", "open");
+  });
+
+  it("says so when tour.iife.js didn't load", () => {
+    const { side } = fakeWindow({ tsappkit: undefined });
+    expect(side.show(steps, 0)).toEqual({ error: expect.stringContaining("tour.iife.js") });
+  });
+});
