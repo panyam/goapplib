@@ -79,6 +79,12 @@ const returnedAt = Date.now();
 check("hand-over", ids(handed) === "intro,load,run" && handCaption.startsWith("The walk stopped before step 4: Click F2") && handCaption.endsWith("[block false]") && closedAt > 0 && returnedAt >= closedAt,
   `steps: ${ids(handed)}; caption: ${handCaption}; returned ${closedAt ? returnedAt - closedAt : "?"} ms after the close`);
 
+// setup runs before the first page opens, so an app's own init script reaches that page too (#371).
+let fromSetup = null;
+const setupStep = { id: "setup", text: "", before: async (b) => (fromSetup = await b.page.evaluate(() => window.__fromSetup ?? null)) };
+await walk([setupStep], { ...base, mode: "check", setup: (context) => context.addInitScript(() => (window.__fromSetup = "first page")), out: out + "setup" });
+check("setup-before-first-page", fromSetup === "first page", `the first page saw ${JSON.stringify(fromSetup)}`);
+
 // A step for the presenter's own machine runs on a file: URL and is skipped when the run says it's remote.
 const localStep = { id: "local", text: "Open the netlist in your editor.", localOnly: true };
 const here5 = (local) => walk([...upToDetails, localStep], { ...base, mode: "check", from: 5, local, out: out + "local" });

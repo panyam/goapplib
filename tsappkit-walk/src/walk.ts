@@ -80,6 +80,12 @@ export interface WalkOptions {
    * mode ignore this.
    */
   handOver?: boolean;
+  /**
+   * Runs once the browser context is open, before the walk opens its first page, for what the app
+   * needs on every page from the start: an init script, a route, a cookie. The walk's own init
+   * scripts run first.
+   */
+  setup?: (context: BrowserContext) => void | Promise<void>;
   /** The guide's title, in record mode. Defaults to "Walkthrough". */
   title?: string;
   /**
@@ -411,6 +417,7 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
   await context.exposeFunction("__tsappkitWalkEnded", (reason: string, id: string) => log(`    the tour on ${id} ended on the page (${reason}); the next step shows it again`));
   await context.addInitScript({ path: tourScript });
   await context.addInitScript(installPage, { bus, pointer: mode !== "check" });
+  await options.setup?.(context);
 
   const showOn = (p: Page, h: readonly PageStep[]) =>
     p.evaluate(({ h, i }) => ((window as any).__tsappkitWalk as PageSide).show(h as PageStep[], i), { h: h as unknown, i: at }) as Promise<ShowResult>;
