@@ -1,8 +1,9 @@
-import { mkdirSync, renameSync, rmSync } from "node:fs";
+import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { chromium, type LaunchOptions, type Page } from "playwright-core";
+import { guideMarkdown } from "./guide";
 import { installPage, type PageSide, type ShowResult } from "./page";
 import { readingTime, testPace, viewerPace, type Pace } from "./pace";
 import { pageHalves, type Browse, type PageStep, type Step } from "./step";
@@ -51,6 +52,8 @@ export interface WalkOptions {
 /** What a finished walk did. */
 export interface WalkResult {
   steps: { id: string; ms: number; screenshot?: string }[];
+  /** In record mode, the Markdown guide beside the screenshots. */
+  guide?: string;
   video?: string;
 }
 
@@ -242,6 +245,11 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
       }
     }
     await page.evaluate(() => ((window as any).__tsappkitWalk as PageSide).end()).catch(() => {});
+    if (mode === "record") {
+      const entries = result.steps.map((r, i) => ({ step: steps[startIndex(steps, options.from) + i], image: r.screenshot && basename(r.screenshot) }));
+      result.guide = join(out, "guide.md");
+      writeFileSync(result.guide, guideMarkdown(options.title ?? "Walkthrough", entries));
+    }
   } finally {
     rl?.close();
     await context.close();
@@ -264,7 +272,7 @@ export async function walkFromArgs(steps: readonly Step[], options: Omit<WalkOpt
   const log = options.log ?? ((line: string) => console.log(line));
   try {
     const result = await walk(steps, { ...options, ...walkArgs(argv) });
-    log(`\n${result.steps.length} step(s) done.${result.video ? ` Video: ${result.video}` : ""}`);
+    log(`\n${result.steps.length} step(s) done.${result.guide ? ` Guide: ${result.guide}` : ""}${result.video ? ` Video: ${result.video}` : ""}`);
     return result;
   } catch (e) {
     log(`\nFAILED ${e instanceof Error ? e.message : String(e)}`);
