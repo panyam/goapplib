@@ -227,6 +227,9 @@ function follow(page: Page, locate: LocateTarget): () => void {
   };
 }
 
+// pointBox is the side of the box clickAt opens its hole in, in CSS pixels.
+const pointBox = 24;
+
 // beforeClick runs with the page and the target's box once the pointer is on it, just before the click.
 function browse(page: Page, pace: Pace, log: (line: string) => void, beforeClick?: (page: Page, box: Box) => Promise<void>): Browse {
   const b: Browse = {
@@ -257,6 +260,19 @@ function browse(page: Page, pace: Pace, log: (line: string) => void, beforeClick
         throw e;
       } finally {
         if (box) await reach(page, []).catch(() => {});
+      }
+    },
+    async clickAt(x, y) {
+      await page.mouse.move(x, y, { steps: Math.max(1, pace.moveSteps) });
+      // The hole and the click shot's outline need a box, so the point gets a small one round it.
+      const box = { x: x - pointBox / 2, y: y - pointBox / 2, width: pointBox, height: pointBox };
+      if (beforeClick) await beforeClick(page, box);
+      await reach(page, [box]);
+      await frames(page);
+      try {
+        await page.mouse.click(x, y);
+      } finally {
+        await reach(page, []).catch(() => {});
       }
     },
     async type(target, text) {

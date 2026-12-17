@@ -91,6 +91,15 @@ check("raw-click-outside-spotlight-fails", blocked.step === "run" && blocked.mes
 const unblocked = await walk(replace("run", { target: "#details", click: undefined, block: false, run: (b) => b.page.click("#run", { timeout: 1500 }) }), { ...base, mode: "check", out: out + "unblocked" });
 check("block-false-lets-raw-click-through", ids(unblocked) === "intro,load,run,pick,details,clear", `steps: ${ids(unblocked)}`);
 
+// A click at a point reaches the page as b.click does, for a canvas with no element to name (#371).
+// The run step spotlights the details pane and clicks the middle of Run checks by its coordinates.
+const atPoint = (b) => b.page.locator("#run").boundingBox().then((r) => b.clickAt(r.x + r.width / 2, r.y + r.height / 2));
+const pointed = await failure(walk(replace("run", { target: "#details", click: undefined, run: atPoint }), { ...base, mode: "check", out: out + "point" }));
+check("click-at-a-point", pointed.message === "passed", pointed.message.split("\n")[0]);
+const pointShot = await walk(replace("run", { target: "#details", click: undefined, run: atPoint }), { ...base, mode: "record", pace: testPace, video: false, out: out + "pointshot" }).catch((e) => ({ steps: [], error: e.message }));
+const runShots = pointShot.steps.find((s) => s.id === "run")?.clicks?.length ?? 0;
+check("click-at-a-point-shot", runShots === 1, pointShot.error ?? `click shots on the run step: ${runShots}`);
+
 // A target written as a locator: Node finds Clear by its role and name, and the tour cuts one hole for it.
 const holes = (b) => b.page.evaluate(() => document.querySelector(".tsappkit-tour")?.dataset.tourHoles);
 const located = await walk(replace("clear", {
