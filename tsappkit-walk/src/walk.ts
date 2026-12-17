@@ -73,14 +73,22 @@ export interface WalkOptions {
    * through locators the walk doesn't see.
    */
   block?: boolean;
+  /**
+   * How live mode asks the presenter something and reads the answer. Defaults to a readline prompt
+   * on the terminal. A test passes answers from a list.
+   */
+  ask?: (question: string) => Promise<string>;
   /** Where the walk's lines go. Defaults to `console.log`. */
   log?: (line: string) => void;
 }
 
 /** What a finished walk did. */
 export interface WalkResult {
-  /** Each step from the start, in order. A `localOnly` step skipped on a remote run has `skipped`. */
-  steps: { id: string; ms: number; screenshot?: string; clicks?: string[]; skipped?: true }[];
+  /**
+   * Each step from the start, in order. A `localOnly` step skipped on a remote run has `skipped`. A
+   * live step that failed and that the presenter skipped has `skipped` and `failed`, the cause.
+   */
+  steps: { id: string; ms: number; screenshot?: string; clicks?: string[]; skipped?: true; failed?: string }[];
   /** In record mode, the Markdown guide beside the screenshots. */
   guide?: string;
   video?: string;
@@ -124,6 +132,19 @@ export function startIndex(steps: readonly { id: string }[], from: number | stri
   const at = typeof from === "number" ? from - 1 : steps.findIndex((s) => s.id === from);
   if (at < 0 || at >= steps.length) throw new Error(`no step ${JSON.stringify(from)}: the walk has ${steps.length}, ${steps.map((s) => s.id).join(", ")}`);
   return at;
+}
+
+/**
+ * Asks what to do about a live step that failed, until the answer is one it knows: r retries the
+ * step from its `before`, s skips it (the presenter did it by hand), and q quits with the failure.
+ */
+export async function afterFailure(ask: (question: string) => Promise<string>): Promise<"retry" | "skip" | "quit"> {
+  for (;;) {
+    const a = (await ask("    r to retry, s to skip (you did it by hand), q to quit: ")).trim().toLowerCase();
+    if (a === "r" || a === "retry") return "retry";
+    if (a === "s" || a === "skip") return "skip";
+    if (a === "q" || a === "quit") return "quit";
+  }
 }
 
 /** Whether a URL is a file or a server on this machine: localhost, a .localhost name, or a loopback address. */
@@ -264,8 +285,10 @@ function browse(page: Page, pace: Pace, log: (line: string) => void, beforeClick
  * Runs the steps in order, in a browser, with a scripted Tour showing each one. For each step it
  * runs `before`, shows the caption, waits for Enter in live mode or for the reading time in record
  * mode, runs `run`, and waits for `advanceOn`. A navigation drops the tour, so the walk shows the
- * step again on each page load. The first step that throws, or whose event doesn't come within its
- * `timeout`, rejects the walk with a `WalkError` and a screenshot.
+ * step again on each page load. In check and record mode, the first step that throws, or whose event
+ * doesn't come within its `timeout`, rejects the walk with a `WalkError` and a screenshot. In live
+ * mode the caption says the step needs a hand, clicks reach the whole page, and the terminal asks
+ * whether to retry the step, skip it or quit (see `afterFailure`).
  */
 export async function walk(steps: readonly Step[], options: WalkOptions): Promise<WalkResult> {
   const halves = pageHalves(steps).map((h) => (h.block === undefined && options.block !== undefined ? { ...h, block: options.block } : h));
@@ -296,7 +319,8 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
   }
   // A persistent context opens with a page of its own.
   const page = context.pages()[0] ?? (await context.newPage());
-  const rl = mode === "live" ? createInterface({ input: process.stdin, output: process.stdout }) : null;
+  const rl = mode === "live" && !options.ask ? createInterface({ input: process.stdin, output: process.stdout }) : null;
+  const ask = mode === "live" ? (options.ask ?? ((q: string) => rl!.question(q))) : null;
   const result: WalkResult = { steps: [] };
 
   let waiting: { at: number; done: () => void } | null = null;
@@ -307,8 +331,8 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
   await page.addInitScript({ path: tourScript });
   await page.addInitScript(installPage, { bus, pointer: mode !== "check" });
 
-  const show = () =>
-    page.evaluate(({ h, i }) => ((window as any).__tsappkitWalk as PageSide).show(h as PageStep[], i), { h: halves as unknown, i: at }) as Promise<ShowResult>;
+  const show = (h: readonly PageStep[] = halves) =>
+    page.evaluate(({ h, i }) => ((window as any).__tsappkitWalk as PageSide).show(h as PageStep[], i), { h: h as unknown, i: at }) as Promise<ShowResult>;
   page.on("load", () => void show().catch(() => {}));
 
   const pad = String(steps.length).length;
@@ -322,64 +346,78 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
         result.steps.push({ id: step.id, ms: 0, skipped: true });
         continue;
       }
-      const clicks: string[] = [];
-      // Record mode shoots each click with its target outlined, for a guide that shows where to click.
-      const clickShot = async (box: Box) => {
-        const path = shot("", step, at).replace(/\.png$/, `-click${clicks.length + 1}.png`);
-        await outlined(page, box, () => page.screenshot({ path }));
-        clicks.push(path);
-      };
-      const b = browse(page, pace, log, mode === "record" ? clickShot : undefined);
-      let unfollow = () => {};
-      try {
-        await step.before?.(b);
-        const shown = await show();
-        if ("error" in shown) throw new Error(shown.error);
-        if (typeof step.target === "function") unfollow = follow(page, step.target);
-        if (step.advanceOn && !shown.bus) throw new Error(`it waits for ${eventName(step.advanceOn)}, but the page has no window.${bus} to hear it on`);
-        log(`\n[${at + 1}/${steps.length}] ${step.title ? `${step.title}: ` : ""}${step.text}`);
-        if (step.notes) log(step.notes.split("\n").map((l) => `    ${l}`).join("\n"));
-        if (rl) await rl.question("    Enter to go on ");
-        else await sleep(readingTime(pace, step.text));
-
-        const t0 = Date.now();
-        let advanced: Promise<void> | null = null;
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        if (step.advanceOn) {
-          const a = step.advanceOn;
-          const event = typeof a === "string" || !a.equals ? eventName(a) : `${a.event} ${JSON.stringify(a.equals)}`;
-          const timeout = step.timeout ?? 30_000;
-          advanced = new Promise<void>((done, fail) => {
-            waiting = { at, done };
-            timer = setTimeout(() => fail(new Error(`no ${event} within ${secs(timeout)}`)), timeout);
-          });
-          advanced.catch(() => {});
-        }
+      for (;;) {
+        const clicks: string[] = [];
+        // Record mode shoots each click with its target outlined, for a guide that shows where to click.
+        const clickShot = async (box: Box) => {
+          const path = shot("", step, at).replace(/\.png$/, `-click${clicks.length + 1}.png`);
+          await outlined(page, box, () => page.screenshot({ path }));
+          clicks.push(path);
+        };
+        const b = browse(page, pace, log, mode === "record" ? clickShot : undefined);
+        let unfollow = () => {};
         try {
-          if (step.run) await step.run(b);
-          else if (step.click) await b.click(step.click);
-          await advanced;
-        } finally {
-          waiting = null;
-          clearTimeout(timer);
+          await step.before?.(b);
+          const shown = await show();
+          if ("error" in shown) throw new Error(shown.error);
+          if (typeof step.target === "function") unfollow = follow(page, step.target);
+          if (step.advanceOn && !shown.bus) throw new Error(`it waits for ${eventName(step.advanceOn)}, but the page has no window.${bus} to hear it on`);
+          log(`\n[${at + 1}/${steps.length}] ${step.title ? `${step.title}: ` : ""}${step.text}`);
+          if (step.notes) log(step.notes.split("\n").map((l) => `    ${l}`).join("\n"));
+          if (ask) await ask("    Enter to go on ");
+          else await sleep(readingTime(pace, step.text));
+
+          const t0 = Date.now();
+          let advanced: Promise<void> | null = null;
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          if (step.advanceOn) {
+            const a = step.advanceOn;
+            const event = typeof a === "string" || !a.equals ? eventName(a) : `${a.event} ${JSON.stringify(a.equals)}`;
+            const timeout = step.timeout ?? 30_000;
+            advanced = new Promise<void>((done, fail) => {
+              waiting = { at, done };
+              timer = setTimeout(() => fail(new Error(`no ${event} within ${secs(timeout)}`)), timeout);
+            });
+            advanced.catch(() => {});
+          }
+          try {
+            if (step.run) await step.run(b);
+            else if (step.click) await b.click(step.click);
+            await advanced;
+          } finally {
+            waiting = null;
+            clearTimeout(timer);
+          }
+          unfollow();
+          const ms = Date.now() - t0;
+          log(`    done in ${ms} ms`);
+          if (pace.settle) await sleep(pace.settle);
+          const record = { id: step.id, ms } as WalkResult["steps"][number];
+          if (clicks.length) record.clicks = clicks;
+          if (mode === "record") {
+            record.screenshot = shot("", step, at);
+            await page.screenshot({ path: record.screenshot });
+          }
+          result.steps.push(record);
+          break;
+        } catch (e) {
+          unfollow();
+          const path = shot("failed-", step, at);
+          await page.screenshot({ path }).catch(() => {});
+          const why = e instanceof Error ? e.message.split("\n")[0] : String(e);
+          const failed = new WalkError(`step ${at + 1} (${step.id}): ${why}`, step.id, at, path);
+          if (!ask) throw failed;
+          // Live: say so on the page and in the terminal, let the presenter click through, and ask.
+          log(`    step ${at + 1} needs a hand: ${why}\n    screenshot: ${path}`);
+          const trouble = halves.map((h, i) => (i === at ? { ...h, text: `Step ${at + 1} needs a hand: ${why}`, block: false } : h));
+          await show(trouble).catch(() => {});
+          const choice = await afterFailure(ask);
+          if (choice === "quit") throw failed;
+          if (choice === "skip") {
+            result.steps.push({ id: step.id, ms: 0, skipped: true, failed: why });
+            break;
+          }
         }
-        unfollow();
-        const ms = Date.now() - t0;
-        log(`    done in ${ms} ms`);
-        if (pace.settle) await sleep(pace.settle);
-        const record = { id: step.id, ms } as WalkResult["steps"][number];
-        if (clicks.length) record.clicks = clicks;
-        if (mode === "record") {
-          record.screenshot = shot("", step, at);
-          await page.screenshot({ path: record.screenshot });
-        }
-        result.steps.push(record);
-      } catch (e) {
-        unfollow();
-        const path = shot("failed-", step, at);
-        await page.screenshot({ path }).catch(() => {});
-        const why = e instanceof Error ? e.message.split("\n")[0] : String(e);
-        throw new WalkError(`step ${at + 1} (${step.id}): ${why}`, step.id, at, path);
       }
     }
     await page.evaluate(() => ((window as any).__tsappkitWalk as PageSide).end()).catch(() => {});

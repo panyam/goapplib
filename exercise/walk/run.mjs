@@ -115,6 +115,32 @@ const ctxStep = { id: "ctx", text: "", before: async (b) => (seenCtx = { lang: a
 await walk([ctxStep], { ...base, mode: "check", viewport: null, context: { locale: "fr-FR" }, out: out + "ctx" });
 check("context-options", seenCtx.lang === "fr-FR" && seenCtx.viewport === null, `language ${seenCtx.lang}, viewport ${JSON.stringify(seenCtx.viewport)}`);
 
+// Live mode, headless, with the presenter's answers scripted. The run step fails on its first try,
+// and r retries it. The pick step never gets its event, the page says it needs a hand, and s skips it.
+let tries = 0;
+let caption = "";
+let page;
+const answers = [];
+const flaky = steps.map((s) => {
+  if (s.id === "run") return { ...s, click: undefined, run: async (b) => { page = b.page; if (++tries === 1) throw new Error("not yet"); await b.click("#run"); } };
+  if (s.id === "pick") return { ...s, advanceOn: "neverHappens", timeout: 500 };
+  return s;
+});
+const ask = async (q) => {
+  if (!q.includes("r to retry")) return "";
+  caption = await page.evaluate(() => document.querySelector(".tsappkit-tour-text")?.textContent);
+  const blocked = await page.evaluate(() => document.querySelector(".tsappkit-tour")?.dataset.tourBlock);
+  answers.push(`${caption} [block ${blocked}]`);
+  // The first failure gets an answer it doesn't know, then r. The second failure gets s.
+  return ["x", "r", "s"][answers.length - 1] ?? "q";
+};
+const live = await walk(flaky, { ...base, mode: "live", pace: testPace, ask, out: out + "live" });
+const pick = live.steps.find((s) => s.id === "pick");
+check("live-failure-retry-and-skip",
+  tries === 2 && ids(live) === "intro,load,run,pick,details,clear" && pick.skipped && pick.failed === "no neverHappens within 0.5s"
+    && answers.length === 3 && answers.at(-1) === "Step 4 needs a hand: no neverHappens within 0.5s [block false]",
+  `tries ${tries}, steps ${ids(live)}, pick ${JSON.stringify(pick)}, asked on: ${answers.join(" | ")}`);
+
 const silent = await failure(walk(replace("run", { advanceOn: "neverHappens", timeout: 1500 }), { ...base, mode: "check", out: out + "silent" }));
 check("missing-event-fails", silent.step === "run" && silent.message.includes("no neverHappens within 1.5s") && existsSync(silent.screenshot ?? ""), silent.message);
 

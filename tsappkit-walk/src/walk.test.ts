@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isLocalUrl, startIndex, walkArgs } from "./walk";
+import { afterFailure, isLocalUrl, startIndex, walkArgs } from "./walk";
 
 describe("walkArgs", () => {
   it("checks by default, and reads the mode and the start", () => {
@@ -39,5 +39,25 @@ describe("isLocalUrl", () => {
     for (const u of ["https://example.com/", "http://10.0.0.5/", "http://localhost.example.com/"]) {
       expect(isLocalUrl(u), u).toBe(false);
     }
+  });
+});
+
+describe("afterFailure", () => {
+  const asking = (answers: string[]) => {
+    const asked: string[] = [];
+    return { asked, ask: async (q: string) => (asked.push(q), answers.shift() ?? "") };
+  };
+
+  it("reads r, s and q, in either case, and with words", async () => {
+    expect(await afterFailure(asking(["r"]).ask)).toBe("retry");
+    expect(await afterFailure(asking(["Skip"]).ask)).toBe("skip");
+    expect(await afterFailure(asking([" q "]).ask)).toBe("quit");
+  });
+
+  it("asks again until it gets an answer it knows", async () => {
+    const a = asking(["", "x", "s"]);
+    expect(await afterFailure(a.ask)).toBe("skip");
+    expect(a.asked).toHaveLength(3);
+    expect(a.asked[0]).toContain("r to retry");
   });
 });
