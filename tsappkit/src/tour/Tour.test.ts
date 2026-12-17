@@ -236,6 +236,18 @@ describe("Tour", () => {
     expect(outside).not.toHaveBeenCalled();
   });
 
+  it("lets pointer input through the dim layer on a step with block false", () => {
+    const dim = () => getComputedStyle(document.querySelector(".tsappkit-tour-dim")!).pointerEvents;
+    tour = new Tour<Ev>([{ id: "a", text: "" }, { id: "b", text: "", block: false }, { id: "c", text: "" }]);
+    tour.start();
+    expect(dim()).toBe("auto");
+    tour.start(1);
+    expect(dim()).toBe("none");
+    expect(button("close")).not.toBeNull();
+    tour.start(2);
+    expect(dim()).toBe("auto");
+  });
+
   it("puts the step's text in the panel as text", () => {
     tour = new Tour<Ev>([{ id: "x", title: "Findings", text: "<b>not bold</b>" }]);
     tour.start();
