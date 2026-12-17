@@ -7,7 +7,7 @@
 #   scripts/ci.sh exercise-wasmhost      and the other exercise-* groups: one browser exercise each
 #   scripts/ci.sh azurite                the azblob tests against its own Azurite on a free port
 #   scripts/ci.sh exercise-storage       the notes app over a folder mount and a fake GitHub
-#   scripts/ci.sh exercise-lgtm          lgtm and lgtm.mk against a real grafana/otel-lgtm, with docker
+#   scripts/ci.sh exercise-devstack      devstack's stacks against real containers, with docker
 #   scripts/ci.sh exercise-hub-kind      the telemetry-hub chart in a kind cluster, with docker, kind and helm
 #   scripts/ci.sh windows                go vet and go test in each storage module; GitHub runs it on Windows
 #   scripts/ci.sh all                    every group
@@ -16,7 +16,7 @@
 # `local-ci-summary:` line, also written to $GITHUB_STEP_SUMMARY on GitHub.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-groups_all=(test exercise-wasmhost exercise-islands exercise-worker-state exercise-tour exercise-walk azurite exercise-storage exercise-lgtm exercise-hub-kind windows)
+groups_all=(test exercise-wasmhost exercise-islands exercise-worker-state exercise-tour exercise-walk azurite exercise-storage exercise-devstack exercise-hub-kind windows)
 group=${1:-all}
 case " all ${groups_all[*]} " in *" $group "*) ;; *) echo "usage: $0 [all|${groups_all[*]// /|}]" >&2; exit 2 ;; esac
 
@@ -60,7 +60,7 @@ run_group() {
     exercise-tour) step exercise-tour make exercise-tour ;;
     exercise-walk) step exercise-walk make exercise-walk ;;
     exercise-storage) step exercise-storage make exercise-storage ;;
-    exercise-lgtm) step exercise-lgtm make exercise-lgtm ;;
+    exercise-devstack) step exercise-devstack make exercise-devstack ;;
     exercise-hub-kind) step exercise-hub-kind make exercise-hub-kind ;;
     windows)
       # Every module runs before the group fails, so one run shows each module that breaks.
@@ -101,7 +101,7 @@ go_pkgs=$(total '^ok[[:space:]]' make-test azurite exercise-storage exercise-hub
 ts_tests=$({ grep -hE '^[[:space:]]*Tests[[:space:]]+[0-9]+ passed' "$log_dir"/make-test.log 2>/dev/null || true; } | { grep -oE '[0-9]+ passed' || true; } | awk '{n += $1} END {print n + 0}')
 [ "$ts_tests" = 0 ] || summary+=("$ts_tests TS tests")
 # The tour and walk mark a check `ok` or `pending <ticket>`; the other exercises `PASS` or `FAIL (pending <ticket>)`.
-checks=$(total '^(PASS|ok) ' exercise-wasmhost exercise-islands exercise-worker-state exercise-tour exercise-walk exercise-lgtm)
+checks=$(total '^(PASS|ok) ' exercise-wasmhost exercise-islands exercise-worker-state exercise-tour exercise-walk exercise-devstack)
 pending=$(total '^(FAIL \(pending|pending) ' exercise-wasmhost exercise-islands exercise-worker-state exercise-tour exercise-walk)
 [ "$checks" = 0 ] || summary+=("$checks exercise checks, $pending pending")
 [ "$failed" = 0 ] || summary+=("FAILED")

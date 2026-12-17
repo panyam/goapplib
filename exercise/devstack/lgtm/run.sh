@@ -1,15 +1,20 @@
 #!/bin/sh
-# make exercise-lgtm (#340): lgtm up, down and status, and an app's make lgtm, against a real
+# make exercise-devstack (#340): lgtm up, down and status, and an app's make lgtm, against a real
 # grafana/otel-lgtm. It runs its own container, volume and ports, so a stack you already run
 # isn't touched, and removes both at the end.
 set -u
 cd "$(dirname "$0")"
-lgtm="sh ../../telemetry/lgtm/lgtm"
+lgtm="sh ../../../devstack/lgtm/lgtm"
 port() { python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 export LGTM_NAME="goapplib-lgtm-exercise-$$" LGTM_VOLUME="goapplib-lgtm-exercise-$$"
 export LGTM_GRAFANA_PORT=$(port) LGTM_OTLP_GRPC_PORT=$(port) LGTM_OTLP_HTTP_PORT=$(port)
+export DEVSTACK_NETWORK="devstack-exercise-$$"
 grafana="http://localhost:$LGTM_GRAFANA_PORT"
-cleanup() { docker rm -f "$LGTM_NAME" >/dev/null 2>&1; docker volume rm "$LGTM_VOLUME" >/dev/null 2>&1; }
+cleanup() {
+  docker rm -f "$LGTM_NAME" >/dev/null 2>&1
+  docker volume rm "$LGTM_VOLUME" >/dev/null 2>&1
+  docker network rm "$DEVSTACK_NETWORK" >/dev/null 2>&1
+}
 trap cleanup EXIT
 
 failed=0
@@ -31,6 +36,15 @@ except ValueError:
 $lgtm up >/dev/null && $lgtm up >/dev/null
 check "lgtm up twice runs one container" 1 "$(containers)"
 check "lgtm status says it's running" 1 "$($lgtm status | grep -c 'is running')"
+# lgtm up doesn't wait for the collector, so the probe asks for up to a minute.
+check "a container on the network reaches the collector as otel-collector" 200 \
+  "$(docker run --rm --network "$DEVSTACK_NETWORK" grafana/otel-lgtm:0.42.0 sh -c '
+    for i in $(seq 60); do
+      c=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" -d {} http://otel-collector:4318/v1/traces)
+      [ "$c" = 200 ] && break
+      sleep 1
+    done
+    echo "$c"' 2>/dev/null)"
 
 make -s -C app lgtm || failed=1
 make -s -C app lgtm >/dev/null || failed=1

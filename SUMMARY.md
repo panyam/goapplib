@@ -178,7 +178,9 @@ A server-rendered page names its client-side islands in a `page.Spec`, written i
 
 ### 13a2. Telemetry
 
-`github.com/panyam/goapplib/telemetry` is a separate Go module that gives any app OpenTelemetry metrics, traces and logs. `Start` makes the providers, with OTLP push to where the standard `OTEL_*` variables say and a tap that streams the same OTLP bodies to whoever connects. `<app> telemetry tap` relays a tap into a local collector. The `otelhub` image gathers every pod's pushes into one tap and an optional upstream, and the `telemetry-hub` library chart deploys it. `telemetrytest.Walk` proves an app's exports name nothing outside its allowlist, and `make lgtm` runs one local Grafana stack with each app's dashboards in a folder of its own. The docsite's Telemetry and Local Grafana reference pages have the design.
+`github.com/panyam/goapplib/telemetry` is a separate Go module that gives any app OpenTelemetry metrics, traces and logs. `Start` makes the providers, with OTLP push to where the standard `OTEL_*` variables say and a tap that streams the same OTLP bodies to whoever connects. `<app> telemetry tap` relays a tap into a local collector. The `otelhub` image gathers every pod's pushes into one tap and an optional upstream, and the `telemetry-hub` library chart deploys it. `telemetrytest.Walk` proves an app's exports name nothing outside its allowlist. The docsite's Telemetry reference page has the design.
+
+`github.com/panyam/goapplib/devstack` holds the local stacks every app on a machine shares, each as a shell script and a Makefile include. `make lgtm` runs one Grafana stack and loads each app's dashboards into a folder of its own. `make dbs` runs one Postgres and one Redis, gives each app a database of its own in each, and seeds it from the app's `.sql` and `.redis` files. Every container joins the docker network `devstack`, so a compose stack reaches them by name. An app requires the module with `go get -tool`, so `go mod tidy` keeps it. The docsite's Local stacks reference page has the design.
 
 ### 13b. Compressed Answers
 

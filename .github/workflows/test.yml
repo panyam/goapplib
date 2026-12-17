@@ -235,14 +235,14 @@ jobs:
       - name: Run the exercise
         run: make ci-exercise-storage
 
-  exercise-lgtm:
+  exercise-devstack:
     if: vars.CI_MODE != 'local' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - name: Run the exercise
-        run: make ci-exercise-lgtm
+        run: make ci-exercise-devstack
 
   exercise-hub-kind:
     if: vars.CI_MODE != 'local' || github.event.pull_request.head.repo.fork
