@@ -132,4 +132,23 @@ describe("installPage", () => {
     const { side } = fakeWindow({ tsappkit: undefined });
     expect(side.show(steps, 0)).toEqual({ error: expect.stringContaining("tour.iife.js") });
   });
+
+  it("draws a file dialog with the picked names and the folder, and show removes it", () => {
+    const appended: any[] = [];
+    const made = () => ({ removed: false, style: {}, innerHTML: "", remove() { this.removed = true; } });
+    const { side } = fakeWindow({
+      document: { documentElement: { append: (el: any) => appended.push(el) }, querySelectorAll: () => [], createElement: made },
+    });
+    side.files(["a<b>.txt", "c.txt"], "Downloads");
+    const d = appended[0];
+    expect(d.className).toBe("tsappkit-walk-files");
+    expect(d.innerHTML).toContain("&#128193; Downloads</div>");
+    expect(d.innerHTML).toContain(">a&lt;b&gt;.txt</li>");
+    expect(d.innerHTML).toContain(">c.txt</li>");
+    expect(d.innerHTML).toContain('class="tsappkit-walk-files-open"');
+    side.files(["d.txt"], "x");
+    expect(d.removed).toBe(true);
+    side.show(steps, 0);
+    expect(appended[1].removed).toBe(true);
+  });
 });
