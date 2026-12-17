@@ -35,7 +35,7 @@ tour.start();
 - `advanceOn` names an app event and, with `where`, a test of its payload. The tour never looks at the DOM, a mutation or a click target to work out what the reader meant.
 - A step with no `advanceOn` is something to look at, and the panel shows Next (Done on the last step).
 - `doItForMe` puts a Show me button on the step. It should act through the app the way a reader would (`app.runChecks()`, not `tour.next()`), so the step still advances on the app's event.
-- Esc and the panel's close button end any tour. `onStep` and `onEnd(reason, step)` report progress, where `reason` is `"done"`, `"cancelled"` or `"offPath"`.
+- Esc and the panel's close button end any tour. A scripted tour lets Esc on to the page as well, since its driver sends the app keys. `onStep` and `onEnd(reason, step)` report progress, where `reason` is `"done"`, `"cancelled"` or `"offPath"`.
 
 Because the tour is generic over the event map, a step naming an event the app doesn't declare, or a `where` reading a field its payload doesn't carry, fails to compile instead of producing a step that never advances.
 
