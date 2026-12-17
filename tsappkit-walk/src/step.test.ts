@@ -41,6 +41,17 @@ describe("pageHalf", () => {
   });
 });
 
+describe("click", () => {
+  it("spotlights what it clicks when the step names no target", () => {
+    expect(pageHalf({ id: "run", text: "Run the checks.", click: "#run" }).target).toBe("#run");
+    expect(pageHalf({ id: "run", text: "", click: "#run", target: "#bar" }).target).toBe("#bar");
+  });
+
+  it("refuses a step with both click and run", () => {
+    expect(() => pageHalf({ id: "run", text: "", click: "#run", run: () => {} } as Step)).toThrow('step "run": give click or run, not both');
+  });
+});
+
 describe("pageHalves", () => {
   it("refuses two steps with one id", () => {
     expect(() => pageHalves([open, { id: "open", text: "Again." }])).toThrow('two steps have the id "open"');

@@ -232,7 +232,8 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
           advanced.catch(() => {});
         }
         try {
-          await step.run?.(b);
+          if (step.run) await step.run(b);
+          else if (step.click) await b.click(step.click);
           await advanced;
         } finally {
           waiting = null;

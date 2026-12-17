@@ -21,9 +21,8 @@ export const steps = [
   {
     id: "run",
     text: "Run the checks.",
-    target: "#run",
+    click: "#run",
     notes: "The checks take a moment. The walk waits for the app's checksRun event, not a fixed delay.",
-    run: (b) => b.click("#run"),
     advanceOn: "checksRun",
   },
   {

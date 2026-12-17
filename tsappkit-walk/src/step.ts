@@ -60,17 +60,22 @@ export interface Step extends PageStep {
   notes?: string;
   /** Runs before the caption goes up, such as to set up what the caption is about. */
   before?: (b: Browse) => unknown | Promise<unknown>;
-  /** The step's action. A step without one only shows its caption. */
+  /** The step's action. A step without one, or without `click`, only shows its caption. */
   run?: (b: Browse) => unknown | Promise<unknown>;
+  /**
+   * A selector for a step whose action is one click: `click: "#run"` runs `b.click("#run")`. Without
+   * a `target`, the step spotlights what it clicks. A step gives `click` or `run`, not both.
+   */
+  click?: string;
   /** How long to wait for `advanceOn` after `run`, in ms. 30 s by default. */
   timeout?: number;
 }
 
 /**
  * The page's half of a step, checked: a function in it can't reach the page, so one throws here,
- * naming the step and the field.
+ * naming the step and the field. A step with `click` and no `target` gets its click as the target.
  */
-export function pageHalf(step: PageStep): PageStep {
+export function pageHalf(step: PageStep & Pick<Step, "click" | "run">): PageStep {
   const where = `step ${JSON.stringify(step.id)}`;
   if (typeof step.id !== "string" || !step.id) throw new Error(`a step needs a string id, got ${JSON.stringify(step.id)}`);
   if (typeof step.text !== "string") throw new Error(`${where}: text must be a string`);
@@ -86,7 +91,9 @@ export function pageHalf(step: PageStep): PageStep {
       throw new Error(`${where}: advanceOn.equals must be plain data: strings, numbers, booleans, null, arrays and objects`);
     }
   }
-  const target = step.target;
+  if (step.click !== undefined && typeof step.click !== "string") throw new Error(`${where}: click must be a CSS selector`);
+  if (step.click !== undefined && step.run !== undefined) throw new Error(`${where}: give click or run, not both`);
+  const target = step.target ?? step.click;
   if (target !== undefined && typeof target !== "string" && !(Array.isArray(target) && target.every((t) => typeof t === "string"))) {
     throw new Error(`${where}: target must be a CSS selector or a list of them`);
   }
