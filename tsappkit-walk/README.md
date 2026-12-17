@@ -1,3 +1,40 @@
 # @panyam/tsappkit-walk
 
-Walk a web app in a real browser from a script, with a tsappkit `Tour` on the page showing each step.
+Walk a web app in a real browser from a script. Playwright does each step's action, and tsappkit's `Tour` shows the step on the page: the page dims, the step's target gets a spotlight, and a caption explains it. One script gives a live walkthrough a presenter advances from the terminal, a recorded video with a Markdown guide, and a CI check that the walkthrough still works.
+
+```bash
+npm install -D @panyam/tsappkit-walk @panyam/tsappkit playwright-core
+```
+
+It runs in Node. It needs `playwright-core` with a Chromium, and `@panyam/tsappkit` 0.8.37 or later for `tour.iife.js`. The app needn't bundle tsappkit, because the walk injects the tour into each page. It shares one version with tsappkit and goapplib, so `@panyam/tsappkit-walk@0.8.37` goes with `@panyam/tsappkit@0.8.37` and goapplib `v0.8.37`.
+
+## A walkthrough
+
+```js
+// walkthrough.mjs: node walkthrough.mjs --live | --record | --check [--from N]
+import { walkFromArgs } from "@panyam/tsappkit-walk";
+
+await walkFromArgs([
+  { id: "intro", title: "Design checks", text: "This page checks a design and lists what it found." },
+  { id: "load", text: "Load the netlist.", run: (b) => b.pickFiles("#file", "netlist.txt"), advanceOn: "fileLoaded" },
+  { id: "run", text: "Run the checks.", target: "#run", run: (b) => b.click("#run"), advanceOn: "checksRun",
+    notes: "The checks take a moment. The walk waits for the app's event." },
+], { url: "http://localhost:8080/" });
+```
+
+Each step shows its caption and prints its `notes` in the terminal. Then it acts through `run` and waits for the app event named by `advanceOn`. Live mode waits for Enter before each step acts. Record mode moves on after the caption's reading time and saves a video, a screenshot per step and `guide.md`. Check mode runs headless at test pace and exits 1 on the first step that fails, naming the step and the cause.
+
+The app hears nothing from the walk. It reports what the reader did as events on an event source with `on` and `off`, and puts that source on `window.appBus`, so the tour can attach to it. tsappkit's `EventBus` has both methods.
+
+## What's in it
+
+- **`walk(steps, options)`** runs the steps and resolves with what each took. `options.mode` is `"live"`, `"record"` or `"check"`, and `options.from` starts at a step's number or id. `bus` names a global other than `appBus`, and `tourScript` gives the path of `tour.iife.js` when `@panyam/tsappkit` isn't installed. `launch` goes to Playwright's `chromium.launch`. A failed step rejects with a `WalkError` that names the step and keeps a screenshot.
+- **`walkFromArgs(steps, options)`** reads the mode and `--from` from the command line through `walkArgs`, runs `walk`, and sets the exit code.
+- **A step** (`Step`) has the page's half and the Node half. The page's half is `id`, `title`, `text`, `target` (CSS selectors) and `advanceOn` (an event name), all plain data, since Playwright can't pass a function into a page. `pageHalf` checks it. The Node half is `notes`, `before`, `run` and `timeout`. A step with no `target` dims the whole page, for an action outside it such as a file dialog. A step with no `run` only talks.
+- **`Browse`**, the `b` in `run(b)`, has `page`, plus `click` and `type` at the walk's pace, `press`, `until(promise or predicate, label)` and `pickFiles`. A click moves the pointer to its target first, and record and live mode draw the pointer, since a video shows no system cursor. A click outside the step's spotlight fails and says so.
+- **`Pace`** sets the waits: `testPace` for check mode and `viewerPace` otherwise. `readingTime` is how long a caption shows.
+- **`guideMarkdown`** writes the guide from the steps and their screenshots.
+
+## License
+
+Apache-2.0

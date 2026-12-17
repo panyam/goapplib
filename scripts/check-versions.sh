@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# goapplib, @panyam/tsappkit, @panyam/tsappkit-solid and @panyam/tsappkit-dock share one version, the
+# goapplib and its four npm packages (@panyam/tsappkit, -solid, -dock and -walk) share one version, the
 # one in VERSION, and so do the nested Go modules. Fails when a package.json says otherwise, when a
 # nested module requires another of this repo's modules at a different version, and, given a tag
 # (v0.6.0), when the tag says otherwise too.
@@ -13,7 +13,7 @@ want=$(tr -d '[:space:]' < "$root/VERSION")
 [ -n "$want" ] || { echo "VERSION is empty" >&2; exit 1; }
 
 bad=0
-for dir in tsappkit tsappkit-solid tsappkit-dock; do
+for dir in tsappkit tsappkit-solid tsappkit-dock tsappkit-walk; do
   got=$(node -p "require('$root/$dir/package.json').version")
   if [ "$got" != "$want" ]; then
     echo "$dir/package.json is $got; VERSION is $want" >&2

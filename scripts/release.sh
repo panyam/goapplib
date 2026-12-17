@@ -30,7 +30,7 @@ for t in "${tags[@]}"; do
 done
 
 echo "$v" > VERSION
-for dir in tsappkit tsappkit-solid tsappkit-dock; do
+for dir in tsappkit tsappkit-solid tsappkit-dock tsappkit-walk; do
   node -e '
     const fs = require("fs"), f = process.argv[1];
     const p = JSON.parse(fs.readFileSync(f, "utf8"));

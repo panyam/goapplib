@@ -19,7 +19,7 @@ perl -pi -e "s{goapplib\@v$semver}{goapplib\@v$v}g" README.md docsite/content/gu
 # templar.yaml's `ref: vX.Y.Z`
 perl -pi -e "s{^(\s*ref: )v$semver}{\${1}v$v}" docsite/content/guide/getting-started.md
 # `@panyam/tsappkit@X.Y.Z` and goapplib `vX.Y.Z` in the npm READMEs
-perl -pi -e "s{(\@panyam/tsappkit(?:-solid|-dock)?\@)$semver}{\${1}$v}g; s{goapplib \`v$semver\`}{goapplib \`v$v\`}g" \
-  tsappkit/README.md tsappkit-solid/README.md tsappkit-dock/README.md
+perl -pi -e "s{(\@panyam/tsappkit(?:-solid|-dock|-walk)?\@)$semver}{\${1}$v}g; s{goapplib \`v$semver\`}{goapplib \`v$v\`}g" \
+  tsappkit/README.md tsappkit-solid/README.md tsappkit-dock/README.md tsappkit-walk/README.md
 
 echo "docs pinned to v$v"
