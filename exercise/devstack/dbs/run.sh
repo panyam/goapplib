@@ -40,6 +40,7 @@ url=$(mk dbs DBS_MIGRATE="echo \"\$\$DATABASE_URL\" > $work/migrated" 2>/dev/nul
 check "make dbs prints the URL alone" "postgres://postgres:postgres@localhost:$DBS_PG_PORT/exercise-demo?sslmode=disable" "$url"
 check "make dbs runs DBS_MIGRATE with DATABASE_URL" "$url" "$(cat "$work/migrated" 2>/dev/null)"
 check "make dbs again prints the same URL" "$url" "$(mk dbs 2>/dev/null)"
+check "a rerun with nothing new prints nothing on stderr" "" "$(mk dbs 2>&1 >/dev/null)"
 check "two runs apply a seed once" 1 "$(sql exercise-demo 'SELECT count(*) FROM notes')"
 check "the URL answers from this machine" 1 "$(python3 -I -c '
 import socket, sys

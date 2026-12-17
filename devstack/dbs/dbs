@@ -121,7 +121,7 @@ sha() {
 psql_in() { # psql_in DB [psql args...]: psql on DB in the container, reading stdin
   db=$1
   shift
-  docker exec -i "$pg" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d "$db" "$@"
+  docker exec -i -e PGOPTIONS='-c client_min_messages=warning' "$pg" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d "$db" "$@"
 }
 
 pg_url() { echo "postgres://postgres:$pg_password@localhost:$pg_port/$1?sslmode=disable"; }
@@ -210,7 +210,7 @@ rd_seed() { # rd_seed N DIR
       die "seed $f failed: $(printf '%s\n' "$out" | grep -E '^(\(error\) )?(ERR|WRONGTYPE)' | head -1)"
     fi
     rd_cli -n "$n" HSET devstack:seeds "$name" "$sum" >/dev/null
-    say "applied $name to $app's Redis database $n"
+    say "applied $name to Redis database $n of $app"
   done
 }
 
