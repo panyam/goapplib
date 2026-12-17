@@ -1,7 +1,7 @@
 // Drives tsappkit-walk's example (issue 362) in headless Chromium. It runs the example's steps in
 // check mode and in record mode, then breaks one step at a time and checks the failure names the
-// step and the cause: a click outside the spotlight, an event that never comes, a page with no
-// event source.
+// step and the cause: a click outside the spotlight, an event that never comes, an event with the
+// wrong payload, a page with no event source.
 //
 // Checks still waiting on a ticket are listed in `pending`: their failure is reported but doesn't
 // fail the run, and their passing does (XPASS), as in the other exercises. `make exercise-walk`
@@ -73,6 +73,10 @@ check("click-outside-spotlight-fails", blocked.step === "run" && blocked.message
 
 const silent = await failure(walk(replace("run", { advanceOn: "neverHappens", timeout: 1500 }), { ...base, mode: "check", out: out + "silent" }));
 check("missing-event-fails", silent.step === "run" && silent.message.includes("no neverHappens within 1.5s") && existsSync(silent.screenshot ?? ""), silent.message);
+
+// The pick step wants findingSelected with id F2, and this run clicks F1.
+const wrong = await failure(walk(replace("pick", { run: (b) => b.click('#findings li[data-id="F1"]'), timeout: 1500 }), { ...base, mode: "check", out: out + "wrong" }));
+check("payload-mismatch-fails", wrong.step === "pick" && wrong.message.includes('no findingSelected {"id":"F2"} within 1.5s'), wrong.message);
 
 const nobus = await failure(walk(steps, { ...base, mode: "check", url: url + "?nobus", out: out + "nobus" }));
 check("no-event-source-fails", nobus.step === "load" && nobus.message.includes("no window.appBus"), nobus.message);

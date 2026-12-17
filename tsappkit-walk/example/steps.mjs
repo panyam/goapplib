@@ -31,11 +31,8 @@ export const steps = [
     text: "Click F2 to see why it was flagged.",
     target: "#findings li",
     notes: "F2 is the one most people miss: a net with only one pin.",
-    run: async (b) => {
-      await b.click('#findings li[data-id="F2"]');
-      await b.until(() => b.page.evaluate(() => window.app.selected === "F2"), "F2 selected");
-    },
-    advanceOn: "findingSelected",
+    run: (b) => b.click('#findings li[data-id="F2"]'),
+    advanceOn: { event: "findingSelected", equals: { id: "F2" } },
   },
   {
     id: "details",

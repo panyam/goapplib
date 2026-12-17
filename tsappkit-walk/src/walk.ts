@@ -6,7 +6,7 @@ import { chromium, type LaunchOptions, type Page } from "playwright-core";
 import { guideMarkdown } from "./guide";
 import { installPage, type PageSide, type ShowResult } from "./page";
 import { readingTime, testPace, viewerPace, type Pace } from "./pace";
-import { pageHalves, type Browse, type PageStep, type Step } from "./step";
+import { eventName, pageHalves, type Browse, type PageStep, type Step } from "./step";
 
 /**
  * How a walk runs. `live` opens a browser and waits for Enter before each step acts. `record` moves
@@ -198,7 +198,7 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
   await page.addInitScript(installPage, { bus, pointer: mode !== "check" });
 
   const show = () =>
-    page.evaluate(([h, i]) => ((window as any).__tsappkitWalk as PageSide).show(h as PageStep[], i as number), [halves, at] as const) as Promise<ShowResult>;
+    page.evaluate(({ h, i }) => ((window as any).__tsappkitWalk as PageSide).show(h as PageStep[], i), { h: halves as unknown, i: at }) as Promise<ShowResult>;
   page.on("load", () => void show().catch(() => {}));
 
   const pad = String(steps.length).length;
@@ -212,7 +212,7 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
         await step.before?.(b);
         const shown = await show();
         if ("error" in shown) throw new Error(shown.error);
-        if (step.advanceOn && !shown.bus) throw new Error(`it waits for ${step.advanceOn}, but the page has no window.${bus} to hear it on`);
+        if (step.advanceOn && !shown.bus) throw new Error(`it waits for ${eventName(step.advanceOn)}, but the page has no window.${bus} to hear it on`);
         log(`\n[${at + 1}/${steps.length}] ${step.title ? `${step.title}: ` : ""}${step.text}`);
         if (step.notes) log(step.notes.split("\n").map((l) => `    ${l}`).join("\n"));
         if (rl) await rl.question("    Enter to go on ");
@@ -222,7 +222,8 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
         let advanced: Promise<void> | null = null;
         let timer: ReturnType<typeof setTimeout> | undefined;
         if (step.advanceOn) {
-          const event = step.advanceOn;
+          const a = step.advanceOn;
+          const event = typeof a === "string" || !a.equals ? eventName(a) : `${a.event} ${JSON.stringify(a.equals)}`;
           const timeout = step.timeout ?? 30_000;
           advanced = new Promise<void>((done, fail) => {
             waiting = { at, done };

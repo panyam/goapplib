@@ -49,6 +49,13 @@ export function installPage(opts: PageOptions, win: Window = window): void {
       const Tour = w.tsappkit?.Tour;
       if (typeof Tour !== "function") return { error: "window.tsappkit.Tour is missing, so tour.iife.js didn't load" };
       const doc = w.document;
+      // Every field of `want` equals the same field of `got`, and a nested object matches on its own fields.
+      const has = (want: any, got: any): boolean => {
+        if (want === null || typeof want !== "object") return want === got;
+        if (got === null || typeof got !== "object") return false;
+        if (Array.isArray(want)) return Array.isArray(got) && want.length === got.length && want.every((v, i) => has(v, got[i]));
+        return Object.keys(want).every((k) => has(want[k], got[k]));
+      };
       const defs = steps.map((s) => {
         const sels = s.target === undefined ? null : ([] as string[]).concat(s.target);
         return {
@@ -56,7 +63,12 @@ export function installPage(opts: PageOptions, win: Window = window): void {
           title: s.title,
           text: s.text,
           target: sels ? () => sels.flatMap((sel) => Array.from(doc.querySelectorAll(sel))) : undefined,
-          advanceOn: s.advanceOn ? { event: s.advanceOn } : undefined,
+          advanceOn:
+            s.advanceOn === undefined
+              ? undefined
+              : typeof s.advanceOn === "string"
+                ? { event: s.advanceOn }
+                : { event: s.advanceOn.event, where: s.advanceOn.equals ? (d: unknown) => has(s.advanceOn && typeof s.advanceOn === "object" ? s.advanceOn.equals : undefined, d) : undefined },
         };
       });
       tour = new Tour(defs, {

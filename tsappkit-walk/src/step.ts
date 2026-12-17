@@ -1,6 +1,19 @@
 import type { Page } from "playwright-core";
 import type { Pace } from "./pace";
 
+/** Plain data: what JSON can carry into the page. */
+export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
+
+/**
+ * The app event that finishes a step: its name, or its name and payload fields it must equal. A
+ * nested object in `equals` matches when its own fields match, so `{ at: { row: 1 } }` matches a
+ * payload `{ id: "F2", at: { row: 1, col: 3 } }`.
+ */
+export type AdvanceOn = string | { event: string; equals?: { [key: string]: Json } };
+
+/** The event name an `AdvanceOn` waits for. */
+export const eventName = (a: AdvanceOn): string => (typeof a === "string" ? a : a.event);
+
 /** The page's half of a step: what Tour shows. Every field is plain data, so it can cross into the page. */
 export interface PageStep {
   /** Names the step in the terminal, in screenshots and in the guide. Unique within a walk. */
@@ -16,10 +29,10 @@ export interface PageStep {
   target?: string | readonly string[];
   /**
    * The app event that finishes the step. The walk waits for it after `run`, through the page's
-   * event source (see `WalkOptions.bus`). A step that needs the event's payload checks it in `run`
-   * with `b.until`.
+   * event source (see `WalkOptions.bus`). `equals` tests its payload. A test that plain data can't
+   * express goes in `run`, with `b.until`.
    */
-  advanceOn?: string;
+  advanceOn?: AdvanceOn;
 }
 
 /** What a step's `before` and `run` act through, at the walk's pace. */
@@ -62,8 +75,16 @@ export function pageHalf(step: PageStep): PageStep {
   if (typeof step.id !== "string" || !step.id) throw new Error(`a step needs a string id, got ${JSON.stringify(step.id)}`);
   if (typeof step.text !== "string") throw new Error(`${where}: text must be a string`);
   if (step.title !== undefined && typeof step.title !== "string") throw new Error(`${where}: title must be a string`);
-  if (step.advanceOn !== undefined && typeof step.advanceOn !== "string") {
-    throw new Error(`${where}: advanceOn must be an event name, and a payload test goes in run with b.until`);
+  const adv = step.advanceOn as unknown;
+  if (adv !== undefined && typeof adv !== "string") {
+    const a = adv as { event?: unknown; equals?: unknown; [k: string]: unknown };
+    const extra = Object.keys(a).filter((k) => k !== "event" && k !== "equals");
+    if (typeof a !== "object" || a === null || typeof a.event !== "string" || extra.length) {
+      throw new Error(`${where}: advanceOn must be an event name or { event, equals }, and a payload test that isn't data goes in run with b.until`);
+    }
+    if (a.equals !== undefined && (typeof a.equals !== "object" || a.equals === null || Array.isArray(a.equals) || !isJson(a.equals))) {
+      throw new Error(`${where}: advanceOn.equals must be plain data: strings, numbers, booleans, null, arrays and objects`);
+    }
   }
   const target = step.target;
   if (target !== undefined && typeof target !== "string" && !(Array.isArray(target) && target.every((t) => typeof t === "string"))) {
@@ -72,8 +93,18 @@ export function pageHalf(step: PageStep): PageStep {
   const half: PageStep = { id: step.id, text: step.text };
   if (step.title !== undefined) half.title = step.title;
   if (target !== undefined) half.target = typeof target === "string" ? target : [...target];
-  if (step.advanceOn !== undefined) half.advanceOn = step.advanceOn;
+  if (step.advanceOn !== undefined) {
+    half.advanceOn = typeof step.advanceOn === "string" ? step.advanceOn : JSON.parse(JSON.stringify(step.advanceOn));
+  }
   return half;
+}
+
+function isJson(v: unknown): boolean {
+  if (v === null || typeof v === "string" || typeof v === "boolean") return true;
+  if (typeof v === "number") return Number.isFinite(v);
+  if (Array.isArray(v)) return v.every(isJson);
+  if (typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype) return Object.values(v as object).every(isJson);
+  return false;
 }
 
 /** Checks every step and that their ids are unique, and returns their page halves in order. */

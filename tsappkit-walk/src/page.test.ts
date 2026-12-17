@@ -54,6 +54,17 @@ describe("installPage", () => {
     expect(t.steps[1].advanceOn).toEqual({ event: "reportOpened" });
   });
 
+  it("matches an equals against the payload's fields, nested ones too", () => {
+    const { side } = fakeWindow();
+    side.show([{ id: "pick", text: "", advanceOn: { event: "picked", equals: { id: "F2", at: { row: 1 } } } }], 0);
+    const where = FakeTour.made[0].steps[0].advanceOn.where;
+    expect(FakeTour.made[0].steps[0].advanceOn.event).toBe("picked");
+    expect(where({ id: "F2", at: { row: 1, col: 3 }, extra: true })).toBe(true);
+    expect(where({ id: "F1", at: { row: 1 } })).toBe(false);
+    expect(where({ id: "F2", at: { row: 2 } })).toBe(false);
+    expect(where(undefined)).toBe(false);
+  });
+
   it("tells Node when a step's event matches", () => {
     const { w, side } = fakeWindow();
     side.show(steps, 1);

@@ -26,6 +26,16 @@ describe("pageHalf", () => {
     expect(() => pageHalf(where)).toThrow('step "open": advanceOn must be an event name');
   });
 
+  it("keeps an event with the payload fields it must equal", () => {
+    const pick = { id: "pick", text: "Click F2.", advanceOn: { event: "findingSelected", equals: { id: "F2", row: 1 } } };
+    expect(pageHalf(pick).advanceOn).toEqual({ event: "findingSelected", equals: { id: "F2", row: 1 } });
+  });
+
+  it("refuses an equals that can't cross into the page", () => {
+    const fn = { id: "pick", text: "", advanceOn: { event: "x", equals: { id: () => "F2" } } };
+    expect(() => pageHalf(fn as never)).toThrow('step "pick": advanceOn.equals must be plain data');
+  });
+
   it("leaves out the fields a step doesn't set", () => {
     expect(pageHalf({ id: "intro", text: "Hello." })).toEqual({ id: "intro", text: "Hello." });
   });
