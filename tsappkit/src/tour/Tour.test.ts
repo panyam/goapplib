@@ -216,6 +216,23 @@ describe("Tour", () => {
       expect(e.log).toEqual([["cancelled", "look"]]);
     });
 
+    it("lets Esc on to the page, since its driver sends the app keys (#373)", () => {
+      const heard: string[] = [];
+      const field = document.createElement("input");
+      document.body.appendChild(field);
+      field.addEventListener("keydown", (k) => heard.push(k.key));
+      for (const scripted of [true, false]) {
+        const e = ended();
+        tour = new Tour<Ev>(steps, { scripted, onEnd: e.onEnd });
+        tour.start();
+        heard.length = 0;
+        field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        expect(e.log, `scripted ${scripted}`).toEqual([["cancelled", steps[0].id]]);
+        expect(heard, `scripted ${scripted}`).toEqual(scripted ? ["Escape"] : []);
+      }
+      field.remove();
+    });
+
     it("still ends off path", () => {
       const e = ended();
       tour = new Tour<Ev>(steps, { scripted: true, onEnd: e.onEnd });
