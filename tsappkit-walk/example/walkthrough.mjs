@@ -1,4 +1,4 @@
-// node example/walkthrough.mjs [--live | --record | --check] [--from N]
+// node example/walkthrough.mjs [--live [--auto] | --record | --check] [--from N]
 // Walks the example report page. Build tsappkit and this package first (pnpm build in each).
 import { pathToFileURL } from "node:url";
 import { walkFromArgs } from "../dist/index.js";

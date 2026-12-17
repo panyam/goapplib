@@ -15,8 +15,8 @@ export const steps = [
   {
     id: "load",
     text: "Load the design's netlist.",
-    notes: "In the app this opens the system's file dialog. The script picks the file instead.",
-    run: (b) => b.pickFiles("#file", netlist),
+    notes: "In the app this opens the system's file dialog. The walk draws a stand-in and picks the file.",
+    run: (b) => b.pickFiles("#file", netlist, { show: true }),
     advanceOn: "fileLoaded",
   },
   {
