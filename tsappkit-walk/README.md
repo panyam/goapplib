@@ -26,6 +26,8 @@ Each step shows its caption and prints its `notes` in the terminal. Then it acts
 
 The app hears nothing from the walk. It reports what the reader did as events on an event source with `on` and `off`, and puts that source on `window.appBus`, so the tour can attach to it. tsappkit's `EventBus` has both methods.
 
+The [Scripted walkthroughs](https://panyam.github.io/goapplib/guide/walkthroughs/) guide covers the step kinds, the event source and failures.
+
 ## What's in it
 
 - **`walk(steps, options)`** runs the steps and resolves with what each took. `options.mode` is `"live"`, `"record"` or `"check"`, and `options.from` starts at a step's number or id. `bus` names a global other than `appBus`, and `tourScript` gives the path of `tour.iife.js` when `@panyam/tsappkit` isn't installed. `launch` goes to Playwright's `chromium.launch`. A failed step rejects with a `WalkError` that names the step and keeps a screenshot.

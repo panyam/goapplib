@@ -1,6 +1,6 @@
 # goapplib
 
-A Go web-app framework (server-rendered pages, mixins, htmx, templates through templar) with three TS packages: `tsappkit`, `tsappkit-solid` and `tsappkit-dock`. SUMMARY.md has the overview, and the docs site (https://panyam.github.io/goapplib/, built from `docsite/`) has the guides. Where each line of work stopped is in NEXTSTEPS.md.
+A Go web-app framework (server-rendered pages, mixins, htmx, templates through templar) with four TS packages: `tsappkit`, `tsappkit-solid`, `tsappkit-dock` and `tsappkit-walk`. SUMMARY.md has the overview, and the docs site (https://panyam.github.io/goapplib/, built from `docsite/`) has the guides. Where each line of work stopped is in NEXTSTEPS.md.
 
 ## Where things are
 
@@ -9,7 +9,7 @@ Each of these directories has a CLAUDE.md with its own gotchas, loaded when a se
 - `exercise/`: the browser exercises (`make exercise-wasmhost`, `-islands`, `-worker-state`, `-tour`) and their `pending`/XPASS convention, plus `make exercise-storage`, which has no browser.
 - `docsite/`: the site, its demos, and `make exercise-docsite`.
 - `wasmhost/`: Go handlers in a Web Worker, and which piece fits which problem.
-- `tsappkit/`, `tsappkit-solid/`, `tsappkit-dock/`: the npm packages.
+- `tsappkit/`, `tsappkit-solid/`, `tsappkit-dock/`, `tsappkit-walk/`: the npm packages.
 - `templates/`: the fields `BasePage.html` expects, and live template actions in comments.
 - `scripts/`: releasing and npm publishing.
 - `storage/`: the storage module (mounts, connections, blobs), its nested backend modules, and its fakes.
@@ -26,7 +26,7 @@ Each of these directories has a CLAUDE.md with its own gotchas, loaded when a se
 
 ## Versions and releases
 
-- goapplib, its nested Go modules (`storage` and its backends, `telemetry`) and the three TS packages share the version in `VERSION`. `dsmigrate` has its own version line in `.dagbump.yaml`: oneauth requires it, and goapplib requires oneauth, so one shared unit would make a cycle. PRs don't bump `VERSION`: `make tag-next` bumps all of them at release (`scripts/CLAUDE.md`), and CI checks they agree (`scripts/check-versions.sh`). A release tags each module its `.dagbump.yaml` unit lists as `<dir>/vX.Y.Z` beside `vX.Y.Z`, so a new module needs a line there (#347).
+- goapplib, its nested Go modules (`storage` and its backends, `telemetry`) and the four TS packages share the version in `VERSION`. `dsmigrate` has its own version line in `.dagbump.yaml`: oneauth requires it, and goapplib requires oneauth, so one shared unit would make a cycle. PRs don't bump `VERSION`: `make tag-next` bumps all of them at release (`scripts/CLAUDE.md`), and CI checks they agree (`scripts/check-versions.sh`). A release tags each module its `.dagbump.yaml` unit lists as `<dir>/vX.Y.Z` beside `vX.Y.Z`, so a new module needs a line there (#347).
 - A dependency two modules share moves in all of them at once, since an app importing both gets the higher version (oneauth, for one).
 - Run `go get dep@vX` only in modules whose go.mod already lists dep, then `go mod tidy` in each. In a module without it, `go get` raises unrelated indirects (s3 got x/tools and testify in #229).
 - Bumps are patches by default, even for new API. Ask before a minor.

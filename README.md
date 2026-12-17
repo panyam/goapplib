@@ -10,6 +10,7 @@
 [![tsappkit](https://img.shields.io/npm/v/@panyam/tsappkit?label=%40panyam%2Ftsappkit)](https://www.npmjs.com/package/@panyam/tsappkit)
 [![tsappkit-solid](https://img.shields.io/npm/v/@panyam/tsappkit-solid?label=%40panyam%2Ftsappkit-solid)](https://www.npmjs.com/package/@panyam/tsappkit-solid)
 [![tsappkit-dock](https://img.shields.io/npm/v/@panyam/tsappkit-dock?label=%40panyam%2Ftsappkit-dock)](https://www.npmjs.com/package/@panyam/tsappkit-dock)
+[![tsappkit-walk](https://img.shields.io/npm/v/@panyam/tsappkit-walk?label=%40panyam%2Ftsappkit-walk)](https://www.npmjs.com/package/@panyam/tsappkit-walk)
 
 A Go library for server-rendered web apps. Go renders each page through templates. The parts that need client code are islands, and a small TypeScript kit mounts them. An app's own Go handlers can also run in the browser as wasm, for when a round trip to the server is too slow.
 
@@ -23,6 +24,7 @@ A Go library for server-rendered web apps. Go renders each page through template
 | [`@panyam/tsappkit`](tsappkit/) | Gives a page a component lifecycle. `IslandPage` mounts each island the Go page declares: at once, when the browser is idle, when its slot scrolls into view, or when a media query matches. | [Island pages](https://panyam.github.io/goapplib/guide/islands/) |
 | [`@panyam/tsappkit-solid`](tsappkit-solid/) | `SolidIsland` mounts a Solid tree as an island. | [Island pages](https://panyam.github.io/goapplib/guide/islands/) |
 | [`@panyam/tsappkit-dock`](tsappkit-dock/) | An IDE-like dock on dockview-core. Panels sit in a grid, float, or slide out of drawers on any edge. The saved layout picks up new panels. | [Docks and drawers](https://panyam.github.io/goapplib/guide/dock/) |
+| [`@panyam/tsappkit-walk`](tsappkit-walk/) | Walks an app in a real browser from a script, with a tsappkit tour showing each step. One script runs live, records a video and a guide, or checks in CI. | [Scripted walkthroughs](https://panyam.github.io/goapplib/guide/walkthroughs/) |
 | [`wasmhost`](wasmhost/) | Runs an app's HTTP or Connect handlers as wasm in a Web Worker. The page's clients can't tell it from a server. | [Go handlers in a Web Worker](https://panyam.github.io/goapplib/guide/wasmhost/) |
 | [`github.com/panyam/goapplib/storage`](storage/) | Its own Go module. An app keeps its records in its own store, the files they point at in mounts (a folder or a GitHub repo), and sign-ins to private repos in connections. GORM and Datastore backends are modules of their own. | [Records, files and sign-ins](https://panyam.github.io/goapplib/guide/storage/) |
 
@@ -38,6 +40,7 @@ go get github.com/panyam/goapplib@v0.8.37
 npm install @panyam/tsappkit            # islands and the component lifecycle
 npm install @panyam/tsappkit-solid      # Solid islands
 npm install @panyam/tsappkit-dock       # the dock
+npm install -D @panyam/tsappkit-walk    # scripted walkthroughs, in Node with playwright-core
 ```
 
 goapplib's layouts are templates, so your app needs them on disk at run time. [Getting started](https://panyam.github.io/goapplib/guide/getting-started/#install) shows two ways to get them there: read them from the module cache, or vendor them with templar.

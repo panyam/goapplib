@@ -52,6 +52,7 @@ goapplib/
 ├── tsappkit/           # @panyam/tsappkit: BasePage and component lifecycle, IslandPage, wasmhost client
 ├── tsappkit-solid/     # @panyam/tsappkit-solid: SolidIsland, mounting a Solid tree as an island; signalView, useView
 ├── tsappkit-dock/      # @panyam/tsappkit-dock: createDock over dockview-core; grid, floats and four-edge drawers; saved layout with reconcile (#133)
+├── tsappkit-walk/      # @panyam/tsappkit-walk: walk() drives an app in Playwright with a scripted Tour on the page; live, record, check (#362)
 │
 └── templates/          # Base templates (copy/symlink to your app)
     ├── BasePage.html
@@ -164,6 +165,8 @@ A server-rendered page names its client-side islands in a `page.Spec`, written i
 ### 12. Docks and Drawers
 
 `@panyam/tsappkit-dock` builds an IDE-like page on dockview-core 4.13 to 8.x. An app lists its panels and a default layout, and `hostFor` hands each panel its element, so content lives outside dockview and survives moves. A panel lives in the grid, in a floating group, or in a drawer on any edge, and `dock.place` or a ⋯ menu moves it. The saved layout records the registry, so panels added in a later release open while ones the reader closed stay closed. `resolve` adds panels the registry doesn't list. `moved` tells the app when a panel lands somewhere new, and when its element changed document through a dockview popout, which is when a canvas needs rebuilding (#142). It moves DOM elements and needs no UI framework, so Solid and plain-DOM panels sit side by side. A phone page is a dock too, with one panel in the grid and the rest in a bottom drawer that closes on a drag or a flick, and tsappkit's `MobileBottomDrawer` is deprecated in its favour (#140). A reader can pop any panel out into its own browser window from its ⋯ menu, for a second monitor. The dock themes each window, hands its document to the app through `onDocument` (tsappkit-solid's `solidPopoutEvents()` makes Solid's events work there), and brings saved windows back docked on a reload (#294). tsappkit's `KeyboardShortcutManager` hears keys there once the app passes it the document with `listenTo` (#301). goapplib's `PopoutPage()` serves the empty page a window opens at. diffpp, agni and lilbattle each had their own copy of this code (#133). See the docs site's [Docks and drawers](https://panyam.github.io/goapplib/guide/dock/) guide.
+
+`@panyam/tsappkit-walk` walks an app in a real browser from a script (#362). Steps are data: a page half that tsappkit's scripted `Tour` shows, with selectors as targets and an app event to wait for, and a Node half with talking points and a `run` that acts through Playwright. The walk injects `tour.iife.js` into each page, so the app bundles no tsappkit and only puts its event source on `window.appBus`. Live mode waits for a presenter's Enter, record mode saves a video, screenshots and a Markdown guide, and check mode fails CI on the first broken step, naming it and the cause. `make exercise-walk` runs its example. See the docs site's [Scripted walkthroughs](https://panyam.github.io/goapplib/guide/walkthroughs/) guide.
 
 ### 13. Storage: Mounts, Connections and Blobs
 
