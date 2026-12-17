@@ -52,6 +52,11 @@ const upToDetails = steps.filter((s) => s.id !== "clear");
 const from = await walk(upToDetails, { ...base, mode: "check", from: 5, out: out + "from" });
 check("from-starts-there", ids(from) === "details", `steps: ${ids(from)}`);
 
+// until stops before the step it names, so a person can take that step by hand (#371).
+const untilPick = await walk(steps, { ...base, mode: "check", until: "pick", out: out + "until" });
+const fromUntil = await walk(steps, { ...base, mode: "check", from: 2, until: 4, out: out + "fromuntil" });
+check("until-stops-before", ids(untilPick) === "intro,load,run" && ids(fromUntil) === "load,run", `until pick: ${ids(untilPick)}; from 2 until 4: ${ids(fromUntil)}`);
+
 // A step for the presenter's own machine runs on a file: URL and is skipped when the run says it's remote.
 const localStep = { id: "local", text: "Open the netlist in your editor.", localOnly: true };
 const here5 = (local) => walk([...upToDetails, localStep], { ...base, mode: "check", from: 5, local, out: out + "local" });

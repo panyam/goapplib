@@ -22,6 +22,11 @@ export interface WalkOptions {
   mode: Mode;
   /** The step to start at: its number as the terminal prints it, counting from 1, or its id. */
   from?: number | string;
+  /**
+   * The step to stop before, named as `from` names one, so a person can take that step by hand. The
+   * walk runs up to it and ends there, or hands the browser over with `handOver`.
+   */
+  until?: number | string;
   /** Defaults to `testPace` in check mode and `viewerPace` otherwise. */
   pace?: Pace;
   /** Where screenshots, the video and the guide go. Defaults to `walk-out`. */
@@ -116,24 +121,27 @@ export class WalkError extends Error {
 }
 
 /**
- * Reads `--live`, `--record`, `--check`, `--auto` and `--from N` from a command line. Check mode is
- * the default, so a bare run in CI checks. `--auto` sets `advance: "auto"`, which live mode reads.
+ * Reads `--live`, `--record`, `--check`, `--auto`, `--from N` and `--until N` from a command line.
+ * Check mode is the default, so a bare run in CI checks. `--auto` sets `advance: "auto"`, which live
+ * mode reads.
  */
-export function walkArgs(argv: readonly string[]): { mode: Mode; from?: number | string; advance?: "auto" } {
+export function walkArgs(argv: readonly string[]): { mode: Mode; from?: number | string; until?: number | string; advance?: "auto" } {
   let mode: Mode = "check";
   let from: number | string | undefined;
+  let until: number | string | undefined;
   let auto = false;
+  const step = (flag: string, v: string | undefined) => {
+    if (v === undefined) throw new Error(`${flag} needs a step number or id`);
+    return /^\d+$/.test(v) ? Number(v) : v;
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--live" || a === "--record" || a === "--check") mode = a.slice(2) as Mode;
     else if (a === "--auto") auto = true;
-    else if (a === "--from") {
-      const v = argv[++i];
-      if (v === undefined) throw new Error("--from needs a step number or id");
-      from = /^\d+$/.test(v) ? Number(v) : v;
-    }
+    else if (a === "--from") from = step(a, argv[++i]);
+    else if (a === "--until") until = step(a, argv[++i]);
   }
-  return { mode, ...(from === undefined ? {} : { from }), ...(auto ? { advance: "auto" as const } : {}) };
+  return { mode, ...(from === undefined ? {} : { from }), ...(until === undefined ? {} : { until }), ...(auto ? { advance: "auto" as const } : {}) };
 }
 
 /** The index of the step `from` names, 0 when it's undefined. It throws on a step the walk doesn't have. */
@@ -142,6 +150,19 @@ export function startIndex(steps: readonly { id: string }[], from: number | stri
   const at = typeof from === "number" ? from - 1 : steps.findIndex((s) => s.id === from);
   if (at < 0 || at >= steps.length) throw new Error(`no step ${JSON.stringify(from)}: the walk has ${steps.length}, ${steps.map((s) => s.id).join(", ")}`);
   return at;
+}
+
+/**
+ * The index the walk stops before: the step `until` names, or the end when it's undefined. It throws
+ * on a step the walk doesn't have, and on one at or before `start`, since the walk would play nothing.
+ */
+export function endIndex(steps: readonly { id: string }[], until: number | string | undefined, start: number): number {
+  if (until === undefined) return steps.length;
+  const end = startIndex(steps, until);
+  if (end <= start) {
+    throw new Error(`--until ${JSON.stringify(until)} names step ${end + 1}, and the walk starts at step ${start + 1}, so it would play nothing`);
+  }
+  return end;
 }
 
 /**
@@ -339,6 +360,7 @@ function browse(page: Page, pace: Pace, log: (line: string) => void, beforeClick
 export async function walk(steps: readonly Step[], options: WalkOptions): Promise<WalkResult> {
   const halves = pageHalves(steps).map((h) => (h.block === undefined && options.block !== undefined ? { ...h, block: options.block } : h));
   let at = startIndex(steps, options.from);
+  const end = endIndex(steps, options.until, at);
   const { mode } = options;
   const pace = options.pace ?? (mode === "check" ? testPace : viewerPace);
   const out = options.out ?? "walk-out";
@@ -399,7 +421,7 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
   const shot = (prefix: string, s: Step, i: number) => join(out, `${prefix}${String(i + 1).padStart(pad, "0")}-${s.id}.png`);
   try {
     await page.goto(options.url);
-    for (; at < steps.length; at++) {
+    for (; at < end; at++) {
       const step = steps[at];
       if (step.localOnly && !local) {
         if (step.remoteText === undefined) {
@@ -527,7 +549,7 @@ export async function walk(steps: readonly Step[], options: WalkOptions): Promis
  * Runs a walk from a script's command line (see `walkArgs`), prints where its files went, and sets
  * `process.exitCode` to 1 when a step fails. A walkthrough script ends with one call to it.
  */
-export async function walkFromArgs(steps: readonly Step[], options: Omit<WalkOptions, "mode" | "from">, argv: readonly string[] = process.argv.slice(2)): Promise<WalkResult | undefined> {
+export async function walkFromArgs(steps: readonly Step[], options: Omit<WalkOptions, "mode" | "from" | "until">, argv: readonly string[] = process.argv.slice(2)): Promise<WalkResult | undefined> {
   const log = options.log ?? ((line: string) => console.log(line));
   try {
     const result = await walk(steps, { ...options, ...walkArgs(argv) });

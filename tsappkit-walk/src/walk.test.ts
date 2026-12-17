@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterFailure, isLocalUrl, startIndex, walkArgs } from "./walk";
+import { afterFailure, endIndex, isLocalUrl, startIndex, walkArgs } from "./walk";
 
 describe("walkArgs", () => {
   it("checks by default, and reads the mode and the start", () => {
@@ -16,6 +16,12 @@ describe("walkArgs", () => {
   it("refuses --from without a value", () => {
     expect(() => walkArgs(["--from"])).toThrow("--from needs");
   });
+
+  it("reads --until as the step to stop before", () => {
+    expect(walkArgs(["--live", "--until", "4"])).toEqual({ mode: "live", until: 4 });
+    expect(walkArgs(["--until", "pick", "--from", "2"])).toEqual({ mode: "check", from: 2, until: "pick" });
+    expect(() => walkArgs(["--until"])).toThrow("--until needs");
+  });
 });
 
 describe("startIndex", () => {
@@ -30,6 +36,21 @@ describe("startIndex", () => {
     expect(() => startIndex(steps, 4)).toThrow("no step 4: the walk has 3, intro, load, run");
     expect(() => startIndex(steps, "pick")).toThrow('no step "pick"');
     expect(() => startIndex(steps, 0)).toThrow("no step 0");
+  });
+});
+
+describe("endIndex", () => {
+  const steps = [{ id: "intro" }, { id: "load" }, { id: "run" }];
+  it("stops before the step until names, and runs to the end without one", () => {
+    expect(endIndex(steps, undefined, 0)).toBe(3);
+    expect(endIndex(steps, 3, 0)).toBe(2);
+    expect(endIndex(steps, "load", 0)).toBe(1);
+  });
+
+  it("refuses an until at or before the step the walk starts at", () => {
+    expect(() => endIndex(steps, 2, 1)).toThrow("--until 2 names step 2, and the walk starts at step 2, so it would play nothing");
+    expect(() => endIndex(steps, "intro", 1)).toThrow('--until "intro" names step 1, and the walk starts at step 2, so it would play nothing');
+    expect(() => endIndex(steps, 4, 0)).toThrow("no step 4");
   });
 });
 
