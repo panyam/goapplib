@@ -13,7 +13,8 @@ Each of these directories has a CLAUDE.md with its own gotchas, loaded when a se
 - `templates/`: the fields `BasePage.html` expects, and live template actions in comments.
 - `scripts/`: releasing and npm publishing.
 - `storage/`: the storage module (mounts, connections, blobs), its nested backend modules, and its fakes.
-- `telemetry/`: OpenTelemetry for any app (tap, relay, hub, its image and chart, `make lgtm`).
+- `telemetry/`: OpenTelemetry for any app (tap, relay, hub, its image and chart).
+- `devstack/`: the local stacks every app on a machine shares (`make lgtm`, `make dbs`).
 
 ## Commands
 
