@@ -9,7 +9,7 @@ Start with [Getting started](getting-started/), which builds a one-page app whos
 
 [Island pages](islands/) covers a server-rendered page whose islands mount from a spec Go writes, each when its load strategy says, with live demos.
 
-[Guided tours](tour/) covers tsappkit's `Tour`, where the reader does each step and the step advances when the app reports it, with a live demo.
+[Guided tours](tour/) covers tsappkit's `Tour`, where the reader does each step and the step advances when the app reports it, with a live demo. [Scripted walkthroughs](walkthroughs/) covers `@panyam/tsappkit-walk`, where a script does each step in a real browser with the tour on the page, live, recorded or checked in CI.
 
 [Docks and drawers](dock/) covers `@panyam/tsappkit-dock`: panels in a dockview grid, floating, or in drawers on any edge, with a live demo whose panels are this site's pages. [Dock experiments](dock-lab/) tries pinned drawers and popout windows, live in your browser.
 

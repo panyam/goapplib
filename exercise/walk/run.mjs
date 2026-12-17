@@ -1,0 +1,106 @@
+// Drives tsappkit-walk's example (issue 362) in headless Chromium. It runs the example's steps in
+// check mode and in record mode, then breaks one step at a time and checks the failure names the
+// step and the cause: a click outside the spotlight, an event that never comes, an event with the
+// wrong payload, a page with no event source.
+//
+// Checks still waiting on a ticket are listed in `pending`: their failure is reported but doesn't
+// fail the run, and their passing does (XPASS), as in the other exercises. `make exercise-walk`
+// builds tsappkit and tsappkit-walk first.
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { testPace, walk, WalkError } from "../../tsappkit-walk/dist/index.js";
+import { steps } from "../../tsappkit-walk/example/steps.mjs";
+
+const pending = {};
+
+const here = (p) => fileURLToPath(new URL(p, import.meta.url));
+const url = pathToFileURL(here("../../tsappkit-walk/example/index.html")).href;
+const out = here("./dist/");
+rmSync(out, { recursive: true, force: true });
+
+// CI sets CHROME_PATH to the runner's Chrome (panyam/ci-actions setup-browser). Locally it's unset,
+// so Playwright's own Chromium runs.
+const base = { url, launch: { headless: true, executablePath: process.env.CHROME_PATH || undefined }, log: () => {} };
+const results = [];
+const check = (name, ok, detail) => results.push({ name, ok, detail });
+const ids = (r) => r.steps.map((s) => s.id).join(",");
+const replace = (id, patch) => steps.map((s) => (s.id === id ? { ...s, ...patch } : s));
+// The step a walk fails on and why, or "passed".
+const failure = (p) =>
+  p.then(
+    () => ({ step: null, message: "passed" }),
+    (e) => ({ step: e instanceof WalkError ? e.step : null, message: e.message, screenshot: e.screenshot }),
+  );
+
+// A navigation drops the overlay, so the walk shows the step again on the new page.
+const reload = {
+  id: "reload",
+  text: "After a reload, the caption comes back.",
+  run: async (b) => {
+    await b.page.reload();
+    await b.until(() => b.page.evaluate(() => document.querySelector(".tsappkit-tour")?.dataset.tourStep === "reload"), "the caption after the reload", 5000);
+  },
+};
+
+const checked = await walk([...steps, reload], { ...base, mode: "check", out: out + "check" });
+check("check-mode-passes", ids(checked) === "intro,load,run,pick,details,reload", `steps: ${ids(checked)}`);
+
+const from = await walk(steps, { ...base, mode: "check", from: 5, out: out + "from" });
+check("from-starts-there", ids(from) === "details", `steps: ${ids(from)}`);
+
+// A step for the presenter's own machine runs on a file: URL and is skipped when the run says it's remote.
+const localStep = { id: "local", text: "Open the netlist in your editor.", localOnly: true };
+const here5 = (local) => walk([...steps, localStep], { ...base, mode: "check", from: 5, local, out: out + "local" });
+const [onLocal, onRemote] = [await here5(undefined), await here5(false)];
+const shown = (r) => r.steps.map((s) => (s.skipped ? `${s.id} skipped` : s.id)).join(",");
+check("local-only-steps", shown(onLocal) === "details,local" && shown(onRemote) === "details,local skipped", `local: ${shown(onLocal)}; remote: ${shown(onRemote)}`);
+
+// Record mode at test pace and without video, which CI's Chrome can't make. The last step's before
+// hook looks at the page while the walk is still on it.
+let seen = {};
+const looked = replace("details", {
+  before: async (b) => {
+    seen = await b.page.evaluate(() => ({
+      pointer: !!document.querySelector(".tsappkit-walk-pointer"),
+      buttons: ["next", "showme", "close"].filter((c) => document.querySelector(`.tsappkit-tour-${c}`)),
+    }));
+  },
+});
+const recorded = await walk(looked, { ...base, mode: "record", pace: testPace, video: false, title: "Design checks", out: out + "record" });
+const guide = recorded.guide && existsSync(recorded.guide) ? readFileSync(recorded.guide, "utf8") : "";
+const pictures = [...guide.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)].map((m) => m[1]);
+const onDisk = pictures.filter((p) => existsSync(out + "record/" + decodeURI(p))).length;
+const clickShots = [...guide.matchAll(/!\[Where to click\]/g)].length;
+check("record-writes-guide", guide.startsWith("# Design checks") && pictures.length === 7 && clickShots === 2 && onDisk === 7,
+  `${pictures.length} picture(s) in guide.md, ${clickShots} of them click shots, ${onDisk} on disk`);
+check("record-draws-pointer", seen.pointer === true, `pointer on the page: ${seen.pointer}`);
+check("scripted-panel", seen.buttons?.join() === "close", `panel buttons: ${seen.buttons?.join(", ")}`);
+
+// The run step spotlights the details pane and clicks Run checks, which the overlay covers.
+const blocked = await failure(walk(replace("run", { target: "#details" }), { ...base, mode: "check", out: out + "blocked" }));
+check("click-outside-spotlight-fails", blocked.step === "run" && blocked.message.includes("the tour's overlay covers #run"), blocked.message.split("\n")[0]);
+
+const silent = await failure(walk(replace("run", { advanceOn: "neverHappens", timeout: 1500 }), { ...base, mode: "check", out: out + "silent" }));
+check("missing-event-fails", silent.step === "run" && silent.message.includes("no neverHappens within 1.5s") && existsSync(silent.screenshot ?? ""), silent.message);
+
+// The pick step wants findingSelected with id F2, and this run clicks F1.
+const wrong = await failure(walk(replace("pick", { run: (b) => b.click('#findings li[data-id="F1"]'), timeout: 1500 }), { ...base, mode: "check", out: out + "wrong" }));
+check("payload-mismatch-fails", wrong.step === "pick" && wrong.message.includes('no findingSelected {"id":"F2"} within 1.5s'), wrong.message);
+
+const nobus = await failure(walk(steps, { ...base, mode: "check", url: url + "?nobus", out: out + "nobus" }));
+check("no-event-source-fails", nobus.step === "load" && nobus.message.includes("no window.appBus"), nobus.message);
+
+let failed = 0;
+for (const r of results) {
+  const ticket = pending[r.name];
+  let mark = r.ok ? "ok  " : "FAIL";
+  if (ticket && r.ok) mark = "XPASS";
+  else if (ticket) mark = `pending ${ticket}`;
+  if (mark === "FAIL" || mark === "XPASS") failed++;
+  console.log(`${mark}  ${r.name}: ${r.detail}`);
+}
+console.log(`screenshots and the guide in ${out}`);
+if (failed) {
+  console.log(`${failed} check(s) failed or passed while still pending (XPASS: take it off \`pending\` in run.mjs)`);
+  process.exit(1);
+}

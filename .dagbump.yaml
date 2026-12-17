@@ -3,7 +3,7 @@
 # oneauth, so sharing one unit would make goapplib and oneauth a cycle.
 units:
   - modules: [., storage, storage/backends/*, storage/drivers/*, telemetry]
-    npm: [tsappkit, tsappkit-dock, tsappkit-solid]
+    npm: [tsappkit, tsappkit-dock, tsappkit-solid, tsappkit-walk]
     version_files: [VERSION]
     publish: {npm: ci}
     hooks:

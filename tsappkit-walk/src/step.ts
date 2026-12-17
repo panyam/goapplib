@@ -1,0 +1,131 @@
+import type { Page } from "playwright-core";
+import type { Pace } from "./pace";
+
+/** Plain data: what JSON can carry into the page. */
+export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
+
+/**
+ * The app event that finishes a step: its name, or its name and payload fields it must equal. A
+ * nested object in `equals` matches when its own fields match, so `{ at: { row: 1 } }` matches a
+ * payload `{ id: "F2", at: { row: 1, col: 3 } }`.
+ */
+export type AdvanceOn = string | { event: string; equals?: { [key: string]: Json } };
+
+/** The event name an `AdvanceOn` waits for. */
+export const eventName = (a: AdvanceOn): string => (typeof a === "string" ? a : a.event);
+
+/** The page's half of a step: what Tour shows. Every field is plain data, so it can cross into the page. */
+export interface PageStep {
+  /** Names the step in the terminal, in screenshots and in the guide. Unique within a walk. */
+  id: string;
+  /** Shown above the caption, and the step's heading in the guide. */
+  title?: string;
+  /** The caption on the page. */
+  text: string;
+  /**
+   * A CSS selector, or several, for what Tour spotlights. Each selector can match several elements.
+   * A step without one dims the whole page, as a step that acts outside the page does.
+   */
+  target?: string | readonly string[];
+  /**
+   * The app event that finishes the step. The walk waits for it after `run`, through the page's
+   * event source (see `WalkOptions.bus`). `equals` tests its payload. A test that plain data can't
+   * express goes in `run`, with `b.until`.
+   */
+  advanceOn?: AdvanceOn;
+}
+
+/** What a step's `before` and `run` act through, at the walk's pace. */
+export interface Browse {
+  readonly page: Page;
+  readonly pace: Pace;
+  /** Moves the pointer to the first element `selector` matches and clicks it, as a reader would. */
+  click(selector: string): Promise<void>;
+  /** Clicks the field and types into it, one key at a time. */
+  type(selector: string, text: string): Promise<void>;
+  /** Presses a key, such as "Enter". */
+  press(key: string): Promise<void>;
+  /**
+   * Waits for a promise, or for a function to return something truthy, and logs how long it took
+   * under `label`. It throws after `timeout` ms (30 s by default), naming the label.
+   */
+  until(what: Promise<unknown> | (() => unknown), label: string, timeout?: number): Promise<void>;
+  /** Sets the files of a file input, in place of the native file dialog a browser driver can't reach. */
+  pickFiles(selector: string, paths: string | readonly string[]): Promise<void>;
+}
+
+/** One step of a walk: the page's half, and what the driver does in Node. */
+export interface Step extends PageStep {
+  /** The presenter's talking points, printed in the terminal and written in the guide. */
+  notes?: string;
+  /** Runs before the caption goes up, such as to set up what the caption is about. */
+  before?: (b: Browse) => unknown | Promise<unknown>;
+  /** The step's action. A step without one, or without `click`, only shows its caption. */
+  run?: (b: Browse) => unknown | Promise<unknown>;
+  /**
+   * A selector for a step whose action is one click: `click: "#run"` runs `b.click("#run")`. Without
+   * a `target`, the step spotlights what it clicks. A step gives `click` or `run`, not both.
+   */
+  click?: string;
+  /**
+   * Marks a step that only works against a server on the presenter's own machine, such as one that
+   * opens a local file. A walk whose `local` is false skips it, and the guide leaves it out.
+   */
+  localOnly?: boolean;
+  /** How long to wait for `advanceOn` after `run`, in ms. 30 s by default. */
+  timeout?: number;
+}
+
+/**
+ * The page's half of a step, checked: a function in it can't reach the page, so one throws here,
+ * naming the step and the field. A step with `click` and no `target` gets its click as the target.
+ */
+export function pageHalf(step: PageStep & Pick<Step, "click" | "run">): PageStep {
+  const where = `step ${JSON.stringify(step.id)}`;
+  if (typeof step.id !== "string" || !step.id) throw new Error(`a step needs a string id, got ${JSON.stringify(step.id)}`);
+  if (typeof step.text !== "string") throw new Error(`${where}: text must be a string`);
+  if (step.title !== undefined && typeof step.title !== "string") throw new Error(`${where}: title must be a string`);
+  const adv = step.advanceOn as unknown;
+  if (adv !== undefined && typeof adv !== "string") {
+    const a = adv as { event?: unknown; equals?: unknown; [k: string]: unknown };
+    const extra = Object.keys(a).filter((k) => k !== "event" && k !== "equals");
+    if (typeof a !== "object" || a === null || typeof a.event !== "string" || extra.length) {
+      throw new Error(`${where}: advanceOn must be an event name or { event, equals }, and a payload test that isn't data goes in run with b.until`);
+    }
+    if (a.equals !== undefined && (typeof a.equals !== "object" || a.equals === null || Array.isArray(a.equals) || !isJson(a.equals))) {
+      throw new Error(`${where}: advanceOn.equals must be plain data: strings, numbers, booleans, null, arrays and objects`);
+    }
+  }
+  if (step.click !== undefined && typeof step.click !== "string") throw new Error(`${where}: click must be a CSS selector`);
+  if (step.click !== undefined && step.run !== undefined) throw new Error(`${where}: give click or run, not both`);
+  const target = step.target ?? step.click;
+  if (target !== undefined && typeof target !== "string" && !(Array.isArray(target) && target.every((t) => typeof t === "string"))) {
+    throw new Error(`${where}: target must be a CSS selector or a list of them`);
+  }
+  const half: PageStep = { id: step.id, text: step.text };
+  if (step.title !== undefined) half.title = step.title;
+  if (target !== undefined) half.target = typeof target === "string" ? target : [...target];
+  if (step.advanceOn !== undefined) {
+    half.advanceOn = typeof step.advanceOn === "string" ? step.advanceOn : JSON.parse(JSON.stringify(step.advanceOn));
+  }
+  return half;
+}
+
+function isJson(v: unknown): boolean {
+  if (v === null || typeof v === "string" || typeof v === "boolean") return true;
+  if (typeof v === "number") return Number.isFinite(v);
+  if (Array.isArray(v)) return v.every(isJson);
+  if (typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype) return Object.values(v as object).every(isJson);
+  return false;
+}
+
+/** Checks every step and that their ids are unique, and returns their page halves in order. */
+export function pageHalves(steps: readonly Step[]): PageStep[] {
+  const halves = steps.map(pageHalf);
+  const seen = new Set<string>();
+  for (const h of halves) {
+    if (seen.has(h.id)) throw new Error(`two steps have the id ${JSON.stringify(h.id)}`);
+    seen.add(h.id);
+  }
+  return halves;
+}

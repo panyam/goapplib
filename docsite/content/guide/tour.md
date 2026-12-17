@@ -88,7 +88,7 @@ Theme it with custom properties on `:root` or `.tsappkit-tour`:
 
 ## Driving a tour from a script
 
-Picture a browser driver recording a walkthrough. On each step it shows the caption, clicks for the reader, waits for the app's event and takes a screenshot. A reader's tour gets in the way here. The panel offers Next and "Show me", and nobody presses them. The step's event moves the tour on before the screenshot.
+Picture a browser driver recording a walkthrough. On each step it shows the caption, clicks for the reader, waits for the app's event and takes a screenshot. [`@panyam/tsappkit-walk`](../walkthroughs/) is such a driver, and this section covers what it uses. A reader's tour gets in the way here. The panel offers Next and "Show me", and nobody presses them. The step's event moves the tour on before the screenshot.
 
 `scripted: true` hands the moving to the driver:
 
