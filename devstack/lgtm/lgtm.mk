@@ -3,7 +3,7 @@
 #
 #   LGTM_APP = notes
 #   LGTM_DASHBOARDS = deploy/grafana
-#   include $(shell go list -m -f '{{.Dir}}' github.com/panyam/goapplib/telemetry)/lgtm/lgtm.mk
+#   include $(shell go list -m -f '{{.Dir}}' github.com/panyam/goapplib/devstack)/lgtm/lgtm.mk
 #
 # make lgtm-up, lgtm-down and lgtm-status run the script's other commands.
 

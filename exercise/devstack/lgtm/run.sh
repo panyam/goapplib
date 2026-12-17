@@ -1,10 +1,10 @@
 #!/bin/sh
-# make exercise-lgtm (#340): lgtm up, down and status, and an app's make lgtm, against a real
+# make exercise-devstack (#340): lgtm up, down and status, and an app's make lgtm, against a real
 # grafana/otel-lgtm. It runs its own container, volume and ports, so a stack you already run
 # isn't touched, and removes both at the end.
 set -u
 cd "$(dirname "$0")"
-lgtm="sh ../../telemetry/lgtm/lgtm"
+lgtm="sh ../../../devstack/lgtm/lgtm"
 port() { python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 export LGTM_NAME="goapplib-lgtm-exercise-$$" LGTM_VOLUME="goapplib-lgtm-exercise-$$"
 export LGTM_GRAFANA_PORT=$(port) LGTM_OTLP_GRPC_PORT=$(port) LGTM_OTLP_HTTP_PORT=$(port)
