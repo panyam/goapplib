@@ -33,7 +33,7 @@ For each step, the walk does four things:
 3. It runs `run`, and `run` acts as a reader would. When the action is one click, `click: "#run"` says it in fewer words.
 4. It waits for the app event named by `advanceOn`.
 
-Then it moves to the next step. `node walkthrough.mjs --live` opens a browser for a presenter. `--live --auto` moves on by itself at the caption's reading time, for a walk with nobody at the keyboard, and writes no files. `--record` saves a video, a screenshot per step, a shot of each click with its target outlined, and `guide.md`. `--check`, the default, runs headless and fast, and exits 1 on the first step that fails. `--from 3` starts at step 3.
+Then it moves to the next step. `node walkthrough.mjs --live` opens a browser for a presenter. `--live --auto` moves on by itself at the caption's reading time, for a walk with nobody at the keyboard, and writes no files. `--record` saves a video, a screenshot per step, a shot of each click with its target outlined, and `guide.md`. `--check`, the default, runs headless and fast, and exits 1 on the first step that fails. `--from 3` starts at step 3, and `--until 5` stops before step 5.
 
 The repo's example lives in `tsappkit-walk/example/`, and `make exercise-walk` runs it in CI.
 
@@ -82,6 +82,15 @@ A `target` takes a function of the page that returns locators. While the step is
 target: (page) => page.getByRole("menu"),
 ```
 
+Some things to click have no element at all, such as a part drawn on a canvas. `b.clickAt(x, y)` clicks a point in the viewport, at the walk's pace, and the click reaches the page outside the spotlight as `b.click`'s does. Record mode shoots it with a small box outlined round the point:
+
+```js
+run: async (b) => {
+  const box = await b.page.locator("canvas").boundingBox();
+  await b.clickAt(box.x + 120, box.y + 80);
+},
+```
+
 ## The app puts its events on the page
 
 The walk hears the app through the tour, and the tour hears the app through an event source with `on` and `off`. The app puts that source on `window.appBus`:
@@ -109,6 +118,26 @@ An app behind single sign-on wants a browser that's already signed in. `userData
 ## Steps for the presenter's machine
 
 Some steps only work against a server on the presenter's own machine, such as one that opens a local file in an editor. `localOnly: true` marks one. `local` in the options says whether this run is local, and it defaults to true for a `file:` URL, `localhost`, a `.localhost` name and a loopback address. The walk skips a `localOnly` step on any other run and logs it, and the guide leaves it out. With `remoteText`, the remote run shows that caption in the step's place, such as "Try this on your own laptop".
+
+## Handing the browser over
+
+Say a reviewer wants the walk to set the app up, and then take step 4 themselves. `until: 4`, or `--until 4`, stops the walk before step 4. With `handOver: true` a live walk leaves the browser open there, or after its last step without `until`. The tour ends, and one caption says the page is the reviewer's. It gives the step they stopped before. The caption blocks no click. The walk returns once they close the page or the window.
+
+```js
+await walk(steps, { url, mode: "live", until: 4, handOver: true, video: true });
+```
+
+`video: true` records a live walk too, and the video runs on through the handed-over time. Live mode records nothing by default.
+
+## Before the first page
+
+The walk opens its first page before any step runs, so a step's `before` comes too late for an init script that page needs. `setup(context)` gets the browser context before the first page opens, after the walk's own init scripts:
+
+```js
+setup: (context) => context.addInitScript(() => localStorage.setItem("theme", "dark")),
+```
+
+A route or a cookie goes there too.
 
 ## Pace
 
