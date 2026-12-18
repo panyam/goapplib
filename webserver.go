@@ -2,32 +2,60 @@ package goapplib
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/felixge/httpsnoop"
 )
 
 // WebAppServer provides a generic HTTP server with optional CORS and logging.
 type WebAppServer struct {
-	Address       string
-	GrpcAddress   string
+	Address     string
+	GrpcAddress string
+
+	// AllowLocalDev prints a banner with clickable local and LAN links at startup. It no longer
+	// turns on CORS: set AllowedOrigins to []string{"*"} for that.
 	AllowLocalDev bool
+
+	// AllowedOrigins turns on CORS for these origins (see CORSOrigins). Empty sends no CORS
+	// headers.
+	AllowedOrigins []string
+
+	// RequestLog, when set, gets one Info record per request with its method, path, status
+	// and duration. Nil logs nothing.
+	RequestLog *slog.Logger
+
+	// OnShutdown runs when stopChan fires, before the server stops taking requests, so open
+	// connections can still be told to reconnect (a WebSocket router's Drain, say). The server
+	// shuts down once it returns. Its ctx carries ShutdownTimeout.
+	OnShutdown func(ctx context.Context)
+
+	// ShutdownTimeout bounds OnShutdown and the drain of in-flight requests together. Zero
+	// waits for both without a limit.
+	ShutdownTimeout time.Duration
 }
 
-// StartWithHandler starts the HTTP server with the given handler.
+// StartWithHandler serves handler on s.Address until stopChan fires. It sends one value on
+// srvErr and returns the same value. After a stop, the value comes once in-flight requests have
+// finished: http.ErrServerClosed for a clean drain, or the error that cut it short. Otherwise it
+// is the error that stopped ListenAndServe, such as the address being in use.
 func (s *WebAppServer) StartWithHandler(ctx context.Context, handler http.Handler, srvErr chan error, stopChan chan bool) error {
 	if s.AllowLocalDev {
 		PrintStartupMessage(s.Address)
 	} else {
 		log.Println("Starting http web server on: ", s.Address)
 	}
-	handler = withLogger(handler)
-	if s.AllowLocalDev {
-		handler = CORS(handler)
+	if len(s.AllowedOrigins) > 0 {
+		handler = CORSOrigins(s.AllowedOrigins, handler)
+	}
+	if s.RequestLog != nil {
+		handler = withLogger(handler, s.RequestLog)
 	}
 	server := &http.Server{
 		Addr:        s.Address,
@@ -35,39 +63,83 @@ func (s *WebAppServer) StartWithHandler(ctx context.Context, handler http.Handle
 		Handler:     handler,
 	}
 
+	drained := make(chan error, 1)
 	go func() {
 		<-stopChan
-		if err := server.Shutdown(context.Background()); err != nil {
-			log.Fatalln(err)
-			panic(err)
+		ctx := context.Background()
+		if s.ShutdownTimeout > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, s.ShutdownTimeout)
+			defer cancel()
 		}
+		if s.OnShutdown != nil {
+			s.OnShutdown(ctx)
+		}
+		drained <- server.Shutdown(ctx)
 	}()
-	srvErr <- server.ListenAndServe()
-	return nil
+	err := server.ListenAndServe()
+	if errors.Is(err, http.ErrServerClosed) {
+		if derr := <-drained; derr != nil {
+			err = derr
+		}
+	}
+	srvErr <- err
+	return err
 }
 
-func withLogger(handler http.Handler) http.Handler {
-	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		m := httpsnoop.CaptureMetrics(handler, writer, request)
-		if false && m.Code != 200 { // turn off frequent logs
-			log.Printf("http[%d]-- %s -- %s, Query: %s\n", m.Code, m.Duration, request.URL.Path, request.URL.RawQuery)
-		}
+func withLogger(handler http.Handler, logger *slog.Logger) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		m := httpsnoop.CaptureMetrics(handler, w, r)
+		logger.LogAttrs(r.Context(), slog.LevelInfo, "http request",
+			slog.String("method", r.Method),
+			slog.String("path", r.URL.Path),
+			slog.Int("status", m.Code),
+			slog.Duration("duration", m.Duration))
 	})
 }
 
-// CORS adds CORS headers for local development.
+// CORS allows every origin, without credentials. It is CORSOrigins with "*".
 func CORS(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Credentials", "true")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, accept, Origin, Cache-Control, X-Requested-With")
-		w.Header().Set("Access-Control-Allow-Methods", "PUT, DELETE")
+	return CORSOrigins([]string{"*"}, next)
+}
 
-		if r.Method == "OPTIONS" {
-			w.WriteHeader(204)
+// CORSOrigins adds CORS headers for requests whose Origin is in origins, and answers their
+// OPTIONS preflights with 204. A listed origin is echoed back with Allow-Credentials, so cookies
+// and Authorization work from it. "*" in origins allows any origin without credentials, since
+// browsers reject a credentialed response to "*". A request from an unlisted origin, or with no
+// Origin, gets no CORS headers and goes to next unchanged.
+func CORSOrigins(origins []string, next http.Handler) http.Handler {
+	anyOrigin := false
+	allowed := make(map[string]bool, len(origins))
+	for _, o := range origins {
+		if o == "*" {
+			anyOrigin = true
+		}
+		allowed[o] = true
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		h := w.Header()
+		h.Add("Vary", "Origin")
+		switch {
+		case origin == "":
+			next.ServeHTTP(w, r)
+			return
+		case allowed[origin]:
+			h.Set("Access-Control-Allow-Origin", origin)
+			h.Set("Access-Control-Allow-Credentials", "true")
+		case anyOrigin:
+			h.Set("Access-Control-Allow-Origin", "*")
+		default:
+			next.ServeHTTP(w, r)
 			return
 		}
-
+		h.Set("Access-Control-Allow-Headers", "Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, accept, Origin, Cache-Control, X-Requested-With")
+		h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE")
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
 }

@@ -1,6 +1,6 @@
 ---
 title: "Routing"
-description: "Registering pages on a ServeMux, grouping them under a prefix, and the fluent MuxBuilder."
+description: "Registering pages on a ServeMux, grouping them under a prefix, the fluent MuxBuilder, and serving it with WebAppServer."
 ---
 
 goapplib's routing is Go's own `http.ServeMux`, with helpers that turn a view type into a handler. Everything here works with Go 1.22's patterns (methods, `{id}` wildcards, `{$}`), and anything else you can do with a `ServeMux` still works, since that's all there is underneath. The code is the routes of `docsite/examples/games`, the app on the [Views and mixins]({{.Site.PathPrefix}}/guide/views/) page, built two ways:
@@ -76,3 +76,29 @@ mux := app.NewMux().
 ```
 
 Before v0.7.1, `MuxBuilder.Page` panicked unless given `WithTemplate`, rendered a different block than `Register`, and dropped render errors, and `Use` did nothing ([#111](https://github.com/panyam/goapplib/issues/111)). We found that while writing these pages, so if you tried `MuxBuilder` before and gave up on it, that's why.
+
+## Serving
+
+`WebAppServer` runs the mux. `StartWithHandler(ctx, handler, srvErr, stopChan)` serves until something sends on `stopChan`, then sends one value on `srvErr`:
+
+```go
+srv := &goapplib.WebAppServer{
+	Address:         ":8080",
+	AllowLocalDev:   os.Getenv("ENV") != "production",
+	RequestLog:      slog.Default(),
+	AllowedOrigins:  []string{"https://app.example.com"},
+	OnShutdown:      func(ctx context.Context) { router.Drain(5 * time.Second) },
+	ShutdownTimeout: 10 * time.Second,
+}
+srvErr, stop := make(chan error, 1), make(chan bool, 1)
+go srv.StartWithHandler(ctx, mux, srvErr, stop)
+```
+
+- `AllowLocalDev` prints a banner with clickable `localhost` and LAN links. It does nothing else.
+- `RequestLog` logs one Info record per request: `method`, `path`, `status` and `duration`. Nil logs nothing.
+- `AllowedOrigins` turns on CORS. A listed origin gets its own `Origin` echoed back with `Access-Control-Allow-Credentials`, so cookies work from it. `"*"` allows any origin, without credentials, since browsers refuse credentials next to `*`. An unlisted origin gets no CORS headers. `CORSOrigins(origins, handler)` does the same for a handler you serve yourself.
+- `OnShutdown` runs when `stopChan` fires. The listener is still open, so the hook can tell WebSocket clients to reconnect elsewhere. When it returns, the server stops taking requests and waits for in-flight ones.
+- `ShutdownTimeout` bounds the hook and that wait together. Zero waits without a limit.
+- `srvErr` gets `http.ErrServerClosed` once the drain finishes, or the error that cut it short. So a `main` that exits on `srvErr` never drops a request in flight.
+
+Before v0.8.46, `AllowLocalDev` also sent `Access-Control-Allow-Origin: *` on every response. To keep that in dev, set `AllowedOrigins: []string{"*"}` ([#380](https://github.com/panyam/goapplib/issues/380)).

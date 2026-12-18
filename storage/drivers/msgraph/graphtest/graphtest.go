@@ -6,7 +6,7 @@
 //
 // A drive is reachable as /drives/{id}, as /sites/{site}/drives/{id} after AddSiteDrive, and as
 // /me/drive after SetMe. Every route needs a bearer token the fake accepts (AddToken, or
-// AcceptToken for tokens another fake issued, such as connections/entratest's), and answers 401
+// AcceptToken for tokens another fake issued, such as oneauth's outbound/entra/entratest), and answers 401
 // otherwise.
 //
 // Drive.Put changes a file as another writer would. With versions kept, the default, the file's

@@ -71,8 +71,8 @@ github.com/mattn/go-sqlite3 v1.14.22 h1:2gZY6PC6kBnID23Tichd1K+Z0oS6nE/XwU+Vz/5o
 github.com/mattn/go-sqlite3 v1.14.22/go.mod h1:Uh1q+B4BYcTPb+yiD3kU8Ct7aC0hY9fxUwlHK0RXw+Y=
 github.com/panyam/goutils v0.1.17 h1:zHyDnNJKnDNu8ph2GJkrmEwdGY7xTRSyGPJe2xD6fHA=
 github.com/panyam/goutils v0.1.17/go.mod h1:MyqYmsQontfyecNECIJzUIuI2Lpv7b/tkUvomL9XUWE=
-github.com/panyam/oneauth v0.4.1 h1:+huIDO6J9EZhMOqCjG9+CUFhFiGBttQ9yMW4E7J0UlQ=
-github.com/panyam/oneauth v0.4.1/go.mod h1:WgM6Qm2nn6qkxbxw3N9G3heSMlQVr+lFinn/vqwUNz4=
+github.com/panyam/oneauth v0.4.6 h1:PhqLbjfhUo/y1HI3jHhXeExUA36iglCBeat9J0avon4=
+github.com/panyam/oneauth v0.4.6/go.mod h1:iZH/qqNVURCK3zZKqmDlGPdQBorZWVE9jWaVbZK3TAk=
 github.com/panyam/protokit/dal v0.2.0 h1:sn93oVqYFeemW8aNtIeaX86U3H8S8ovswCcqEVji1PA=
 github.com/panyam/protokit/dal v0.2.0/go.mod h1:PsUl/pQjnYpa2/cUvQ4ftJkO+Eq1MiW42DPqqxHYQWM=
 github.com/panyam/templar v0.1.7 h1:mFuKWtReNBvacHTBpGTONt8asxaVfYEFd47LYmtvOvc=
