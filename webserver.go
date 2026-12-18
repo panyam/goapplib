@@ -15,6 +15,10 @@ import (
 )
 
 // WebAppServer provides a generic HTTP server with optional CORS and logging.
+//
+// An app already on servicekit should use its http.ListenAndServeGraceful instead. It has the same
+// shutdown hook and drain timeout, plus signal handling, TLS and a bound listener. goapplib keeps
+// WebAppServer for apps that don't depend on servicekit.
 type WebAppServer struct {
 	Address     string
 	GrpcAddress string

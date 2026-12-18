@@ -79,7 +79,7 @@ Before v0.7.1, `MuxBuilder.Page` panicked unless given `WithTemplate`, rendered 
 
 ## Serving
 
-`WebAppServer` runs the mux. `StartWithHandler(ctx, handler, srvErr, stopChan)` serves until something sends on `stopChan`, then sends one value on `srvErr`:
+`WebAppServer` runs the mux. If your app already depends on [servicekit](https://github.com/panyam/servicekit), use its `http.ListenAndServeGraceful` instead. It has the same shutdown hook and drain timeout, plus signal handling, TLS and a bound listener. `StartWithHandler(ctx, handler, srvErr, stopChan)` serves until something sends on `stopChan`, then sends one value on `srvErr`:
 
 ```go
 srv := &goapplib.WebAppServer{
