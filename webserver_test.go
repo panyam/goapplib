@@ -3,6 +3,7 @@ package goapplib
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -72,5 +73,85 @@ func TestWebAppServer_RequestLog(t *testing.T) {
 		if !strings.Contains(line, want) {
 			t.Errorf("log %q lacks %q", line, want)
 		}
+	}
+}
+
+func TestWebAppServer_OnShutdownBeforeStop(t *testing.T) {
+	release := make(chan struct{})
+	inFlight := make(chan struct{})
+	mux := http.NewServeMux()
+	mux.HandleFunc("/slow", func(w http.ResponseWriter, r *http.Request) {
+		close(inFlight)
+		<-release
+	})
+	mux.HandleFunc("/ping", func(w http.ResponseWriter, r *http.Request) {})
+
+	var base string
+	hookErr := make(chan error, 1)
+	s := &WebAppServer{OnShutdown: func(ctx context.Context) {
+		// The listener is still open while the hook runs.
+		resp, err := http.Get(base + "/ping")
+		if err == nil {
+			resp.Body.Close()
+		}
+		hookErr <- err
+	}}
+	base, srvErr, stop := startServer(t, s, mux)
+
+	slowDone := make(chan error, 1)
+	go func() {
+		resp, err := http.Get(base + "/slow")
+		if err == nil {
+			resp.Body.Close()
+		}
+		slowDone <- err
+	}()
+	<-inFlight
+	stop <- true
+
+	select {
+	case err := <-hookErr:
+		if err != nil {
+			t.Fatalf("request during OnShutdown: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("OnShutdown never ran")
+	}
+	select {
+	case err := <-srvErr:
+		t.Fatalf("srvErr got %v while /slow was still in flight", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	if err := <-slowDone; err != nil {
+		t.Fatalf("/slow: %v", err)
+	}
+	if err := <-srvErr; err != http.ErrServerClosed {
+		t.Fatalf("srvErr = %v, want http.ErrServerClosed", err)
+	}
+	if _, err := http.Get(base + "/ping"); err == nil {
+		t.Fatal("server still answers after srvErr")
+	}
+}
+
+func TestWebAppServer_ShutdownTimeout(t *testing.T) {
+	release := make(chan struct{})
+	defer close(release)
+	inFlight := make(chan struct{})
+	s := &WebAppServer{ShutdownTimeout: 50 * time.Millisecond}
+	base, srvErr, stop := startServer(t, s, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(inFlight)
+		<-release
+	}))
+	go http.Get(base + "/")
+	<-inFlight
+	stop <- true
+	select {
+	case err := <-srvErr:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("srvErr = %v, want context.DeadlineExceeded", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("ShutdownTimeout did not cut the drain short")
 	}
 }

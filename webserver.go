@@ -2,12 +2,14 @@ package goapplib
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"log/slog"
 	"net"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/felixge/httpsnoop"
 )
@@ -21,9 +23,21 @@ type WebAppServer struct {
 	// RequestLog, when set, gets one Info record per request with its method, path, status
 	// and duration. Nil logs nothing.
 	RequestLog *slog.Logger
+
+	// OnShutdown runs when stopChan fires, before the server stops taking requests, so open
+	// connections can still be told to reconnect (a WebSocket router's Drain, say). The server
+	// shuts down once it returns. Its ctx carries ShutdownTimeout.
+	OnShutdown func(ctx context.Context)
+
+	// ShutdownTimeout bounds OnShutdown and the drain of in-flight requests together. Zero
+	// waits for both without a limit.
+	ShutdownTimeout time.Duration
 }
 
-// StartWithHandler starts the HTTP server with the given handler.
+// StartWithHandler serves handler on s.Address until stopChan fires. It sends one value on
+// srvErr and returns the same value. After a stop, the value comes once in-flight requests have
+// finished: http.ErrServerClosed for a clean drain, or the error that cut it short. Otherwise it
+// is the error that stopped ListenAndServe, such as the address being in use.
 func (s *WebAppServer) StartWithHandler(ctx context.Context, handler http.Handler, srvErr chan error, stopChan chan bool) error {
 	if s.AllowLocalDev {
 		PrintStartupMessage(s.Address)
@@ -42,15 +56,28 @@ func (s *WebAppServer) StartWithHandler(ctx context.Context, handler http.Handle
 		Handler:     handler,
 	}
 
+	drained := make(chan error, 1)
 	go func() {
 		<-stopChan
-		if err := server.Shutdown(context.Background()); err != nil {
-			log.Fatalln(err)
-			panic(err)
+		ctx := context.Background()
+		if s.ShutdownTimeout > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, s.ShutdownTimeout)
+			defer cancel()
 		}
+		if s.OnShutdown != nil {
+			s.OnShutdown(ctx)
+		}
+		drained <- server.Shutdown(ctx)
 	}()
-	srvErr <- server.ListenAndServe()
-	return nil
+	err := server.ListenAndServe()
+	if errors.Is(err, http.ErrServerClosed) {
+		if derr := <-drained; derr != nil {
+			err = derr
+		}
+	}
+	srvErr <- err
+	return err
 }
 
 func withLogger(handler http.Handler, logger *slog.Logger) http.Handler {
