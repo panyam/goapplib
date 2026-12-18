@@ -4,11 +4,14 @@
 #   dbs up [postgres|redis]       start both, or one, or do nothing for one that's running
 #   dbs down [postgres|redis]     stop and remove both, or one; their volumes and data stay
 #   dbs status                    say what's running, its URL, and each app's database
-#   dbs db APP [DIR]              Postgres database APP, made once and seeded, then print its URL
+#   dbs db [--no-password] APP [DIR]  Postgres database APP, made once and seeded, then its URL
 #   dbs redis APP [DIR]           a Redis database number of APP's own, seeded, then print its URL
 #   dbs reset APP [DIR]           empty APP's Postgres and Redis databases, then seed them again
 #   dbs psql APP                  open psql on APP's database
+#   dbs password                  print the Postgres password
 #
+# --no-password prints the URL without the password, for an app that reads it from PGPASSWORD, as
+# libpq does, and refuses a URL that holds one. dbs password gives it the password to set.
 # Each container joins the docker network devstack, as postgres and redis, so a compose stack that
 # names devstack as an external network reaches them by those names.
 #
@@ -48,7 +51,7 @@ network=${DEVSTACK_NETWORK:-devstack}
 
 die() { echo "dbs: $*" >&2; exit 1; }
 say() { echo "dbs: $*" >&2; }
-usage() { sed -n '4,10p' "$0" | sed 's/^# *//' >&2; exit 2; }
+usage() { sed -n '4,11p' "$0" | sed 's/^# *//' >&2; exit 2; }
 
 state() {
   if s=$(docker inspect -f '{{.State.Status}}' "$1" 2>/dev/null); then echo "$s"; else echo absent; fi
@@ -126,7 +129,13 @@ psql_in() { # psql_in DB [psql args...]: psql on DB in the container, reading st
   docker exec -i -e PGOPTIONS='-c client_min_messages=warning' "$pg" psql -X -q -v ON_ERROR_STOP=1 -U postgres -d "$db" "$@"
 }
 
-pg_url() { echo "postgres://postgres:$pg_password@localhost:$pg_port/$1?sslmode=disable"; }
+pg_url() {
+  if [ -n "${no_password:-}" ]; then
+    echo "postgres://postgres@localhost:$pg_port/$1?sslmode=disable"
+  else
+    echo "postgres://postgres:$pg_password@localhost:$pg_port/$1?sslmode=disable"
+  fi
+}
 
 pg_has() {
   [ "$(psql_in postgres -tA -v app="$1" <<'SQL'
@@ -163,7 +172,7 @@ SQL
 pg_migrate() {
   [ -n "${DBS_MIGRATE:-}" ] || return 0
   say "running DBS_MIGRATE for $1"
-  DATABASE_URL=$(pg_url "$1") sh -c "$DBS_MIGRATE" >&2 || die "DBS_MIGRATE failed for $1"
+  DATABASE_URL=$(pg_url "$1") PGPASSWORD=$pg_password sh -c "$DBS_MIGRATE" >&2 || die "DBS_MIGRATE failed for $1"
 }
 
 db() {
@@ -287,7 +296,13 @@ case ${1:-} in
     esac
     ;;
   status) status ;;
-  db) [ $# -ge 2 ] && [ $# -le 3 ] || usage; db "$2" "${3:-}" ;;
+  db)
+    shift
+    if [ "${1:-}" = --no-password ]; then no_password=1; shift; fi
+    [ $# -ge 1 ] && [ $# -le 2 ] || usage
+    db "$1" "${2:-}"
+    ;;
+  password) echo "$pg_password" ;;
   redis) [ $# -ge 2 ] && [ $# -le 3 ] || usage; redis_db "$2" "${3:-}" ;;
   reset) [ $# -ge 2 ] && [ $# -le 3 ] || usage; reset "$2" "${3:-}" ;;
   psql)

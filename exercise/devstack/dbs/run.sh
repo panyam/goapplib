@@ -39,6 +39,10 @@ check "a container on the network reaches Redis as redis" PONG \
 url=$(mk dbs DBS_MIGRATE="echo \"\$\$DATABASE_URL\" > $work/migrated" 2>/dev/null)
 check "make dbs prints the URL alone" "postgres://postgres:postgres@localhost:$DBS_PG_PORT/exercise-demo?sslmode=disable" "$url"
 check "make dbs runs DBS_MIGRATE with DATABASE_URL" "$url" "$(cat "$work/migrated" 2>/dev/null)"
+check "dbs db --no-password leaves the password out" "postgres://postgres@localhost:$DBS_PG_PORT/exercise-demo?sslmode=disable" "$($dbs db --no-password exercise-demo 2>/dev/null)"
+check "make dbs with DBS_NO_PASSWORD leaves it out" "postgres://postgres@localhost:$DBS_PG_PORT/exercise-demo?sslmode=disable" "$(mk dbs DBS_NO_PASSWORD=1 2>/dev/null)"
+check "dbs password prints it" postgres "$($dbs password 2>/dev/null)"
+check "DBS_MIGRATE gets PGPASSWORD" postgres "$(mk dbs DBS_MIGRATE='echo $$PGPASSWORD >&2' 2>&1 >/dev/null | tail -1)"
 check "make dbs again prints the same URL" "$url" "$(mk dbs 2>/dev/null)"
 check "a rerun with nothing new prints nothing on stderr" "" "$(mk dbs 2>&1 >/dev/null)"
 check "two runs apply a seed once" 1 "$(sql exercise-demo 'SELECT count(*) FROM notes')"
