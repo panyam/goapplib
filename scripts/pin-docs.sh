@@ -8,6 +8,11 @@ set -euo pipefail
 
 [ $# = 1 ] || { echo "usage: $0 X.Y.Z" >&2; exit 2; }
 v=${1#v}
+# A prerelease, such as a dagbump dev push's 0.8.37-dev.2, leaves the docs on the last release.
+if [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]+$ ]]; then
+  echo "docs stay on the last release for prerelease v$v"
+  exit 0
+fi
 [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a version: $1" >&2; exit 2; }
 
 root=$(cd "$(dirname "$0")/.." && pwd)

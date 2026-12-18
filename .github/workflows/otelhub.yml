@@ -3,6 +3,7 @@ name: Publish otelhub
 
 # Pushes the otelhub image and the telemetry-hub chart to ghcr.io when a GitHub release is published
 # (scripts/otelhub-publish.sh, #341). CI's test group runs the same script's check mode on every PR.
+# A prerelease skips it, such as a dagbump dev push's v0.8.37-dev.2 (panyam/devloop#131).
 
 on:
   release:
@@ -25,6 +26,7 @@ permissions:
 
 jobs:
   publish:
+    if: ${{ github.event_name != 'release' || !github.event.release.prerelease }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
