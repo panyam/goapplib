@@ -12,6 +12,7 @@ import (
 	"github.com/panyam/goapplib/storage/mounts"
 	"github.com/panyam/oneauth/keys"
 	"github.com/panyam/oneauth/outbound"
+	"github.com/panyam/oneauth/outbound/entra"
 	"golang.org/x/oauth2"
 )
 
@@ -77,7 +78,7 @@ type entry struct {
 
 	// entra is a KindEntra connection's source, which mints tokens for another resource through
 	// mounts.BearerCredentials.For. byResource keeps one reusing source per resource.
-	entra      *entraSource
+	entra      *entra.Source
 	resourceMu sync.Mutex
 	byResource map[string]oauth2.TokenSource
 
@@ -208,7 +209,7 @@ func (e *entry) forResource(resource string) oauth2.TokenSource {
 	if e.byResource == nil {
 		e.byResource = map[string]oauth2.TokenSource{}
 	}
-	ts := oauth2.ReuseTokenSource(nil, e.entra.forResource(resource))
+	ts := oauth2.ReuseTokenSource(nil, e.entra.ForResource(resource))
 	e.byResource[resource] = ts
 	return ts
 }
