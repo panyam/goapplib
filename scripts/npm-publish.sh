@@ -13,6 +13,10 @@
 #
 #   scripts/npm-publish.sh [package-dir...]   (default: tsappkit tsappkit-solid tsappkit-dock tsappkit-walk)
 #   DRY_RUN=1 scripts/npm-publish.sh          builds, tests and compares, publishes nothing
+#
+# A prerelease version, such as 0.8.37-dev.2 from `dagbump dev push`, publishes under the `dev`
+# dist-tag, so `latest` still points at the last release. npm 11 refuses a prerelease without
+# --tag (panyam/devloop#131).
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -26,6 +30,8 @@ for dir in "$@"; do
   pkg="$root/$dir"
   name=$(field "$pkg" name)
   version=$(field "$pkg" version)
+  dist=latest
+  case "$version" in *-*) dist=dev ;; esac
   echo "== $name@$version"
 
   (cd "$pkg" && pnpm install --frozen-lockfile >/dev/null && pnpm run build >/dev/null)
@@ -48,10 +54,10 @@ for dir in "$@"; do
 
   (cd "$pkg" && pnpm test >/dev/null)
   if [ "${DRY_RUN:-}" = 1 ]; then
-    echo "   would publish $tarball"
+    echo "   would publish $tarball under $dist"
     continue
   fi
-  npm publish "$work/$dir/$tarball" --provenance --access public
+  npm publish "$work/$dir/$tarball" --provenance --access public --tag "$dist"
   for _ in $(seq 1 8); do
     if [ "$(npm view "$name@$version" version --prefer-online 2>/dev/null)" = "$version" ]; then
       echo "   published, and npm shows it"
