@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -154,4 +155,72 @@ func TestWebAppServer_ShutdownTimeout(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("ShutdownTimeout did not cut the drain short")
 	}
+}
+
+func TestCORSOrigins(t *testing.T) {
+	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+	tests := []struct {
+		name                string
+		origins             []string
+		method, origin      string
+		wantStatus          int
+		wantAllow, wantCred string
+	}{
+		{"listed origin echoed", []string{"https://a.example"}, "GET", "https://a.example", 200, "https://a.example", "true"},
+		{"listed preflight", []string{"https://a.example"}, "OPTIONS", "https://a.example", 204, "https://a.example", "true"},
+		{"unlisted origin", []string{"https://a.example"}, "GET", "https://b.example", 200, "", ""},
+		{"unlisted preflight reaches handler", []string{"https://a.example"}, "OPTIONS", "https://b.example", 200, "", ""},
+		{"no origin", []string{"https://a.example"}, "GET", "", 200, "", ""},
+		{"wildcard", []string{"*"}, "GET", "https://b.example", 200, "*", ""},
+		{"listed beats wildcard", []string{"*", "https://a.example"}, "GET", "https://a.example", 200, "https://a.example", "true"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(tt.method, "/", nil)
+			if tt.origin != "" {
+				req.Header.Set("Origin", tt.origin)
+			}
+			rec := httptest.NewRecorder()
+			CORSOrigins(tt.origins, ok).ServeHTTP(rec, req)
+			if rec.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+			if got := rec.Header().Get("Access-Control-Allow-Origin"); got != tt.wantAllow {
+				t.Errorf("Allow-Origin = %q, want %q", got, tt.wantAllow)
+			}
+			if got := rec.Header().Get("Access-Control-Allow-Credentials"); got != tt.wantCred {
+				t.Errorf("Allow-Credentials = %q, want %q", got, tt.wantCred)
+			}
+			if got := rec.Header().Get("Vary"); got != "Origin" {
+				t.Errorf("Vary = %q, want Origin", got)
+			}
+		})
+	}
+}
+
+func TestWebAppServer_CORS(t *testing.T) {
+	get := func(base, origin string) string {
+		t.Helper()
+		req, _ := http.NewRequest("GET", base+"/", nil)
+		req.Header.Set("Origin", origin)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.Header.Get("Access-Control-Allow-Origin")
+	}
+	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})
+
+	base, _, stop := startServer(t, &WebAppServer{AllowedOrigins: []string{"https://a.example"}}, ok)
+	if got := get(base, "https://a.example"); got != "https://a.example" {
+		t.Errorf("AllowedOrigins: Allow-Origin = %q", got)
+	}
+	stop <- true
+
+	base, _, stop = startServer(t, &WebAppServer{AllowLocalDev: true}, ok)
+	if got := get(base, "https://a.example"); got != "" {
+		t.Errorf("AllowLocalDev alone: Allow-Origin = %q, want none", got)
+	}
+	stop <- true
 }

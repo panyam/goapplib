@@ -16,9 +16,16 @@ import (
 
 // WebAppServer provides a generic HTTP server with optional CORS and logging.
 type WebAppServer struct {
-	Address       string
-	GrpcAddress   string
+	Address     string
+	GrpcAddress string
+
+	// AllowLocalDev prints a banner with clickable local and LAN links at startup. It no longer
+	// turns on CORS: set AllowedOrigins to []string{"*"} for that.
 	AllowLocalDev bool
+
+	// AllowedOrigins turns on CORS for these origins (see CORSOrigins). Empty sends no CORS
+	// headers.
+	AllowedOrigins []string
 
 	// RequestLog, when set, gets one Info record per request with its method, path, status
 	// and duration. Nil logs nothing.
@@ -44,11 +51,11 @@ func (s *WebAppServer) StartWithHandler(ctx context.Context, handler http.Handle
 	} else {
 		log.Println("Starting http web server on: ", s.Address)
 	}
+	if len(s.AllowedOrigins) > 0 {
+		handler = CORSOrigins(s.AllowedOrigins, handler)
+	}
 	if s.RequestLog != nil {
 		handler = withLogger(handler, s.RequestLog)
-	}
-	if s.AllowLocalDev {
-		handler = CORS(handler)
 	}
 	server := &http.Server{
 		Addr:        s.Address,
@@ -91,19 +98,48 @@ func withLogger(handler http.Handler, logger *slog.Logger) http.Handler {
 	})
 }
 
-// CORS adds CORS headers for local development.
+// CORS allows every origin, without credentials. It is CORSOrigins with "*".
 func CORS(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Credentials", "true")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, accept, Origin, Cache-Control, X-Requested-With")
-		w.Header().Set("Access-Control-Allow-Methods", "PUT, DELETE")
+	return CORSOrigins([]string{"*"}, next)
+}
 
-		if r.Method == "OPTIONS" {
-			w.WriteHeader(204)
+// CORSOrigins adds CORS headers for requests whose Origin is in origins, and answers their
+// OPTIONS preflights with 204. A listed origin is echoed back with Allow-Credentials, so cookies
+// and Authorization work from it. "*" in origins allows any origin without credentials, since
+// browsers reject a credentialed response to "*". A request from an unlisted origin, or with no
+// Origin, gets no CORS headers and goes to next unchanged.
+func CORSOrigins(origins []string, next http.Handler) http.Handler {
+	anyOrigin := false
+	allowed := make(map[string]bool, len(origins))
+	for _, o := range origins {
+		if o == "*" {
+			anyOrigin = true
+		}
+		allowed[o] = true
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		h := w.Header()
+		h.Add("Vary", "Origin")
+		switch {
+		case origin == "":
+			next.ServeHTTP(w, r)
+			return
+		case allowed[origin]:
+			h.Set("Access-Control-Allow-Origin", origin)
+			h.Set("Access-Control-Allow-Credentials", "true")
+		case anyOrigin:
+			h.Set("Access-Control-Allow-Origin", "*")
+		default:
+			next.ServeHTTP(w, r)
 			return
 		}
-
+		h.Set("Access-Control-Allow-Headers", "Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, accept, Origin, Cache-Control, X-Requested-With")
+		h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE")
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
 }
