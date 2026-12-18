@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
@@ -16,6 +17,10 @@ type WebAppServer struct {
 	Address       string
 	GrpcAddress   string
 	AllowLocalDev bool
+
+	// RequestLog, when set, gets one Info record per request with its method, path, status
+	// and duration. Nil logs nothing.
+	RequestLog *slog.Logger
 }
 
 // StartWithHandler starts the HTTP server with the given handler.
@@ -25,7 +30,9 @@ func (s *WebAppServer) StartWithHandler(ctx context.Context, handler http.Handle
 	} else {
 		log.Println("Starting http web server on: ", s.Address)
 	}
-	handler = withLogger(handler)
+	if s.RequestLog != nil {
+		handler = withLogger(handler, s.RequestLog)
+	}
 	if s.AllowLocalDev {
 		handler = CORS(handler)
 	}
@@ -46,12 +53,14 @@ func (s *WebAppServer) StartWithHandler(ctx context.Context, handler http.Handle
 	return nil
 }
 
-func withLogger(handler http.Handler) http.Handler {
-	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		m := httpsnoop.CaptureMetrics(handler, writer, request)
-		if false && m.Code != 200 { // turn off frequent logs
-			log.Printf("http[%d]-- %s -- %s, Query: %s\n", m.Code, m.Duration, request.URL.Path, request.URL.RawQuery)
-		}
+func withLogger(handler http.Handler, logger *slog.Logger) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		m := httpsnoop.CaptureMetrics(handler, w, r)
+		logger.LogAttrs(r.Context(), slog.LevelInfo, "http request",
+			slog.String("method", r.Method),
+			slog.String("path", r.URL.Path),
+			slog.Int("status", m.Code),
+			slog.Duration("duration", m.Duration))
 	})
 }
 
