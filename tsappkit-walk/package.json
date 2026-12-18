@@ -1,6 +1,6 @@
 {
   "name": "@panyam/tsappkit-walk",
-  "version": "0.8.42",
+  "version": "0.8.43",
   "description": "Walk a web app in a real browser from a script, with a tsappkit Tour on the page showing each step. One script runs a live walkthrough a presenter advances from the terminal, records a video and a Markdown guide, or checks headless in CI that the walkthrough still works.",
   "type": "module",
   "main": "dist/index.cjs",
