@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/panyam/goapplib/storage/connections"
-	"github.com/panyam/goapplib/storage/connections/entratest"
 	"github.com/panyam/goapplib/storage/connections/fsstore"
 	"github.com/panyam/goapplib/storage/mounts"
+	"github.com/panyam/oneauth/outbound/entra/entratest"
 	oneauthfs "github.com/panyam/oneauth/stores/fs"
 	"golang.org/x/oauth2"
 )

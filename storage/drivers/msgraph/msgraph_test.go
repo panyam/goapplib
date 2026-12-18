@@ -15,13 +15,13 @@ import (
 
 	"github.com/panyam/goapplib/storage/blobs"
 	"github.com/panyam/goapplib/storage/connections"
-	"github.com/panyam/goapplib/storage/connections/entratest"
 	"github.com/panyam/goapplib/storage/connections/fsstore"
 	"github.com/panyam/goapplib/storage/drivers/msgraph"
 	"github.com/panyam/goapplib/storage/drivers/msgraph/graphtest"
 	"github.com/panyam/goapplib/storage/mounts"
 	mountsfs "github.com/panyam/goapplib/storage/mounts/fsstore"
 	"github.com/panyam/goapplib/storage/mounts/mountstest"
+	"github.com/panyam/oneauth/outbound/entra/entratest"
 	"golang.org/x/oauth2"
 )
 
