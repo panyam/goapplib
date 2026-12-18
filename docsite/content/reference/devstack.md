@@ -53,6 +53,8 @@ postgres://postgres:postgres@localhost:5432/notes?sslmode=disable
 
 The image is Postgres 18 with pgvector, so a seed may run `CREATE EXTENSION vector`.
 
+Some apps refuse a password in a URL, since it shows in `ps` and in shell history, and read it from `PGPASSWORD` as libpq does. For such an app, `DBS_NO_PASSWORD = 1` makes `make dbs` print the URL without it, and `$(DBS) password` prints the password to set. `DBS_MIGRATE` gets `PGPASSWORD` either way.
+
 To run the app against it, a target takes the URL from the script:
 
 ```
