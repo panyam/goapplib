@@ -10,7 +10,7 @@ require (
 	github.com/alexedwards/scs/v2 v2.8.0
 	github.com/andybalholm/brotli v1.2.7
 	github.com/felixge/httpsnoop v1.0.4
-	github.com/grpc-ecosystem/grpc-gateway/v2 v2.27.3
+	github.com/grpc-ecosystem/grpc-gateway/v2 v2.29.0
 	github.com/klauspost/compress v1.20.2
 	github.com/panyam/goutils v0.1.17
 	github.com/panyam/oneauth v0.4.6
