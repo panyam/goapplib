@@ -2,7 +2,6 @@ package main
 
 import (
 	"go/ast"
-	"go/doc"
 	"go/parser"
 	"go/token"
 	"os"
@@ -83,20 +82,24 @@ func exported(t *testing.T, dir string) []string {
 // package's every exported name has an anchor on the page, so nothing exported is undocumented
 // there, and the page can't keep a name the code dropped.
 func TestAPIReferenceListsEveryExportedName(t *testing.T) {
-	for _, p := range apiPackages {
-		html := string(apiHTML(p.Dir))
+	ix, err := loadAPI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range apiDirs {
+		html := string(apiHTML(dir))
 		if strings.Contains(html, `class="demo-error"`) {
-			t.Fatalf("%s: %s", p.Dir, html)
+			t.Fatalf("%s: %s", dir, html)
 		}
-		names := exported(t, filepath.Join("..", p.Dir))
+		p := apiPackage(ix, dir)
+		names := exported(t, filepath.Join("..", dir))
 		if len(names) == 0 {
-			t.Fatalf("%s: no exported names found", p.Dir)
+			t.Fatalf("%s: no exported names found", dir)
 		}
 		for _, n := range names {
-			if !strings.Contains(html, `id="`+anchor(p, n)+`"`) {
-				t.Errorf("%s: no anchor for %s", p.Dir, n)
+			if !strings.Contains(html, `id="`+ix.Anchor(p, n)+`"`) {
+				t.Errorf("%s: no anchor for %s", dir, n)
 			}
 		}
 	}
-	_ = doc.AllDecls
 }
