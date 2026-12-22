@@ -44,6 +44,7 @@ run_group() {
   case "$1" in
     test)
       step workflows scripts/local-ci check-workflows
+      step binaries scripts/local-ci check-binaries
       step make-test make test
       step versions scripts/check-versions.sh
       step readmes scripts/check-readmes.mjs
