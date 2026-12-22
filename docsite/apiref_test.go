@@ -103,3 +103,16 @@ func TestAPIReferenceListsEveryExportedName(t *testing.T) {
 		}
 	}
 }
+
+// TestBuiltPagesLinkAPINames checks the link pass ran over the built site: inline code that names
+// a goapplib symbol on a guide page links to its entry in the reference.
+func TestBuiltPagesLinkAPINames(t *testing.T) {
+	page, err := os.ReadFile("dist/guide/concepts/index.html")
+	if err != nil {
+		t.Fatal("dist/ isn't built: run `make build` (or `make check`, which builds and tests)")
+	}
+	want := `<a class="apilink" href="/goapplib/reference/api/#goapplib-BasePage"><code>BasePage</code></a>`
+	if !strings.Contains(string(page), want) {
+		t.Fatalf("guide/concepts doesn't link BasePage to the reference; want %s", want)
+	}
+}

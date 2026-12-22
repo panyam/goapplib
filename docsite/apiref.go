@@ -130,3 +130,14 @@ func apiError(dir string, err error) template.HTML {
 	failDemo("apiref "+dir, err)
 	return template.HTML(`<p class="demo-error">` + html.EscapeString(err.Error()) + `</p>`)
 }
+
+// attachAPILinks links each inline code span in the built pages that names a goapplib symbol to
+// its entry in the reference, after each build. The goapplib package wins when two packages
+// export a name. It returns nil when the packages don't load, since apiHTML then fails the build.
+func attachAPILinks() *goapi.Report {
+	ix, err := loadAPI()
+	if err != nil {
+		return nil
+	}
+	return goapi.Attach(Site, ix, goapi.LinkOptions{Prefer: []string{"github.com/panyam/goapplib"}})
+}
