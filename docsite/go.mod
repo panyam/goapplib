@@ -4,7 +4,7 @@ go 1.26.9
 
 toolchain go1.27.5
 
-require github.com/panyam/s3gen v0.1.11
+require github.com/panyam/s3gen v0.1.18
 
 require (
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect

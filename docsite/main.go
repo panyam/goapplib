@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"flag"
+	"fmt"
 	"html/template"
 	"log"
 	"os"
@@ -68,7 +69,13 @@ var Site = &s3.Site{
 func main() {
 	flag.Parse()
 	// Build once, then serve. There is no file watcher, so restart the server after an edit.
+	links := attachAPILinks()
 	Site.Rebuild(nil)
+	if links != nil {
+		for _, st := range links.Stale {
+			failDemo("apilink "+st.Page, fmt.Errorf("%s no longer names a symbol", st.Name))
+		}
+	}
 	exitOnDemoFailures()
 	if !*build {
 		Site.Serve(*addr)

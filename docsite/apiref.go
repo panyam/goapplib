@@ -1,52 +1,24 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
-	"go/ast"
-	"go/doc"
-	"go/parser"
-	"go/printer"
-	"go/token"
 	"html"
 	"html/template"
-	"os"
 	"path/filepath"
-	"regexp"
-	"sort"
-	"strings"
+	"sync"
+
+	"github.com/panyam/s3gen/goapi"
 )
 
-// apiPackage is a Go package the API reference documents, from its source in this checkout.
-type apiPackage struct {
-	Dir        string // relative to the repo root: "" for goapplib itself
-	ImportPath string
-	Slug       string // the anchor prefix: "goapplib-LoadAll"
-}
-
-var apiPackages = []apiPackage{
-	{"", "github.com/panyam/goapplib", "goapplib"},
-	{"page", "github.com/panyam/goapplib/page", "page"},
-	{"templates", "github.com/panyam/goapplib/templates", "templates"},
-	{"wasmhost", "github.com/panyam/goapplib/wasmhost", "wasmhost"},
-	{"wasmhost/httphost", "github.com/panyam/goapplib/wasmhost/httphost", "httphost"},
-	{"immutable", "github.com/panyam/goapplib/immutable", "immutable"},
-	{"compress", "github.com/panyam/goapplib/compress", "compress"},
-	{"buildid", "github.com/panyam/goapplib/buildid", "buildid"},
-	{"robots", "github.com/panyam/goapplib/robots", "robots"},
-	{"storage/mounts", "github.com/panyam/goapplib/storage/mounts", "mounts"},
-	{"storage/connections", "github.com/panyam/goapplib/storage/connections", "connections"},
-	{"storage/blobs", "github.com/panyam/goapplib/storage/blobs", "blobs"},
-	{"storage/mounts/folder", "github.com/panyam/goapplib/storage/mounts/folder", "folder"},
-	{"storage/mounts/github", "github.com/panyam/goapplib/storage/mounts/github", "github"},
-	{"storage/mounts/bucket", "github.com/panyam/goapplib/storage/mounts/bucket", "bucket"},
-	{"storage/drivers/s3", "github.com/panyam/goapplib/storage/drivers/s3", "s3"},
-	{"storage/drivers/gcs", "github.com/panyam/goapplib/storage/drivers/gcs", "gcs"},
-	{"storage/backends/gorm", "github.com/panyam/goapplib/storage/backends/gorm", "gormstore"},
-	{"storage/backends/gae", "github.com/panyam/goapplib/storage/backends/gae", "gaestore"},
-	{"telemetry", "github.com/panyam/goapplib/telemetry", "telemetry"},
-	{"telemetry/telemetrycli", "github.com/panyam/goapplib/telemetry/telemetrycli", "telemetrycli"},
-	{"telemetry/telemetrytest", "github.com/panyam/goapplib/telemetry/telemetrytest", "telemetrytest"},
+// apiDirs lists the packages the API reference documents, in page order, relative to the repo
+// root. Each package's section and anchors take its package name, so the names must differ.
+var apiDirs = []string{
+	".", "page", "templates", "wasmhost", "wasmhost/httphost", "immutable", "compress", "buildid", "robots",
+	"storage/mounts", "storage/connections", "storage/blobs",
+	"storage/mounts/folder", "storage/mounts/github", "storage/mounts/bucket",
+	"storage/drivers/s3", "storage/drivers/gcs",
+	"storage/backends/gorm", "storage/backends/gae",
+	"telemetry", "telemetry/telemetrycli", "telemetry/telemetrytest",
 }
 
 // apiGuides links a symbol to the guide page that teaches it, which its entry in the reference
@@ -96,30 +68,62 @@ var apiGuides = map[string]string{
 	"wasmhost.CacheKey":             "/guide/wasmhost-state/#a-cache-for-state-the-service-can-rebuild",
 }
 
-func anchor(p apiPackage, name string) string {
-	return p.Slug + "-" + strings.ReplaceAll(name, ".", "-")
+var (
+	apiOnce  sync.Once
+	apiIndex *goapi.Index
+	apiErr   error
+)
+
+// loadAPI reads the packages in apiDirs once per process, for the apiref function and the link
+// pass to share. The reference lives on one page, and each package is a section of it.
+func loadAPI() (*goapi.Index, error) {
+	apiOnce.Do(func() {
+		apiIndex, apiErr = goapi.Load(goapi.Config{
+			Root:   filepath.Join(projectRoot, ".."),
+			Dirs:   apiDirs,
+			Base:   PathPrefix + "/reference/api/",
+			Layout: goapi.SinglePage,
+		})
+	})
+	return apiIndex, apiErr
 }
 
 // apiHTML is the `apiref` template function: {{ apiref "page" }} renders the exported API of the
-// package in that directory of this checkout (types, functions, methods, constants and variables)
-// with each declaration and its doc comment, read with go/doc when the site is built, so the
-// reference can't drift from the code. Declarations from a file with a build constraint
-// (wasmhost's js && wasm files) say so. A package that doesn't parse fails the build.
+// package in that directory of this checkout, read with go/doc when the site is built, so the
+// reference can't drift from the code. goapi does the work: it labels a declaration from a file
+// with a build constraint (wasmhost's js && wasm files), links names in doc comments, and links
+// an entry to the guide that teaches it. A package that doesn't parse fails the build.
 func apiHTML(dir string) template.HTML {
-	var p apiPackage
-	for _, q := range apiPackages {
-		if q.Dir == dir {
-			p = q
-		}
+	ix, err := loadAPI()
+	if err != nil {
+		return apiError(dir, err)
 	}
-	if p.Slug == "" {
-		return apiError(dir, fmt.Errorf("not one of apiPackages"))
+	p := apiPackage(ix, dir)
+	if p == nil {
+		return apiError(dir, fmt.Errorf("not one of apiDirs"))
 	}
-	out, err := renderAPI(p)
+	guides := map[string]string{}
+	for k, v := range apiGuides {
+		guides[k] = PathPrefix + v
+	}
+	out, err := ix.HTML(p.Path, goapi.RenderOptions{Guides: guides})
 	if err != nil {
 		return apiError(dir, err)
 	}
 	return template.HTML(out)
+}
+
+// apiPackage finds the loaded package in dir, "" or "." for goapplib itself.
+func apiPackage(ix *goapi.Index, dir string) *goapi.Package {
+	if dir == "." {
+		dir = ""
+	}
+	for _, p := range ix.Packages {
+		if p.Dir == dir {
+			return p
+		}
+	}
+	return nil
 }
 
 func apiError(dir string, err error) template.HTML {
@@ -127,115 +131,13 @@ func apiError(dir string, err error) template.HTML {
 	return template.HTML(`<p class="demo-error">` + html.EscapeString(err.Error()) + `</p>`)
 }
 
-var buildLine = regexp.MustCompile(`(?m)^//go:build (.+)$`)
-
-func renderAPI(p apiPackage) (string, error) {
-	src := filepath.Join(projectRoot, "..", p.Dir)
-	entries, err := os.ReadDir(src)
+// attachAPILinks links each inline code span in the built pages that names a goapplib symbol to
+// its entry in the reference, after each build. The goapplib package wins when two packages
+// export a name. It returns nil when the packages don't load, since apiHTML then fails the build.
+func attachAPILinks() *goapi.Report {
+	ix, err := loadAPI()
 	if err != nil {
-		return "", err
+		return nil
 	}
-	fset := token.NewFileSet()
-	var files []*ast.File
-	constraint := map[string]string{} // file -> its //go:build expression
-	for _, e := range entries {
-		n := e.Name()
-		if e.IsDir() || !strings.HasSuffix(n, ".go") || strings.HasSuffix(n, "_test.go") {
-			continue
-		}
-		path := filepath.Join(src, n)
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return "", err
-		}
-		f, err := parser.ParseFile(fset, path, data, parser.ParseComments)
-		if err != nil {
-			return "", err
-		}
-		files = append(files, f)
-		if m := buildLine.FindSubmatch(data); m != nil {
-			constraint[path] = string(m[1])
-		}
-	}
-	pkg, err := doc.NewFromFiles(fset, files, p.ImportPath)
-	if err != nil {
-		return "", err
-	}
-
-	var b strings.Builder
-	w := func(format string, args ...any) { fmt.Fprintf(&b, format, args...) }
-	decl := func(node any) string {
-		var buf bytes.Buffer
-		cfg := printer.Config{Mode: printer.UseSpaces | printer.TabIndent, Tabwidth: 4}
-		_ = cfg.Fprint(&buf, fset, node)
-		return html.EscapeString(buf.String())
-	}
-	note := func(pos token.Pos) string {
-		if c, ok := constraint[fset.Position(pos).Filename]; ok {
-			return ` <span class="apiref-tag">build: ` + html.EscapeString(c) + `</span>`
-		}
-		return ""
-	}
-	guide := func(name string) string {
-		if g, ok := apiGuides[p.Slug+"."+name]; ok {
-			return `<p class="apiref-guide">Guide: <a href="` + PathPrefix + g + `">` + PathPrefix + g + `</a></p>`
-		}
-		return ""
-	}
-	value := func(v *doc.Value, level string) {
-		for _, n := range v.Names {
-			if ast.IsExported(n) {
-				w(`<span id="%s"></span>`, anchor(p, n))
-			}
-		}
-		w(`<pre><code class="language-go">%s</code></pre>%s`, decl(v.Decl), string(pkg.HTML(v.Doc)))
-		_ = level
-	}
-	fn := func(f *doc.Func, name, level string) {
-		w(`<%s id="%s"><code>%s</code>%s</%s>`, level, anchor(p, name), html.EscapeString(name), note(f.Decl.Pos()), level)
-		w(`<pre><code class="language-go">%s</code></pre>%s%s`, decl(f.Decl), string(pkg.HTML(f.Doc)), guide(name))
-	}
-
-	w(`<section class="apiref"><h2 id="%s">%s</h2><p><code>import "%s"</code></p>%s`, p.Slug, p.Slug, p.ImportPath, string(pkg.HTML(pkg.Doc)))
-	if len(pkg.Consts)+len(pkg.Vars) > 0 {
-		w(`<h3 id="%s-values">Constants and variables</h3>`, p.Slug)
-		for _, v := range pkg.Consts {
-			value(v, "h3")
-		}
-		for _, v := range pkg.Vars {
-			value(v, "h3")
-		}
-	}
-	for _, f := range pkg.Funcs {
-		fn(f, f.Name, "h3")
-	}
-	types := pkg.Types
-	sort.SliceStable(types, func(i, j int) bool { return types[i].Name < types[j].Name })
-	for _, t := range types {
-		w(`<h3 id="%s"><code>%s</code>%s</h3>`, anchor(p, t.Name), t.Name, note(t.Decl.Pos()))
-		w(`<pre><code class="language-go">%s</code></pre>%s%s`, decl(t.Decl), string(pkg.HTML(t.Doc)), guide(t.Name))
-		for _, v := range t.Consts {
-			value(v, "h4")
-		}
-		for _, v := range t.Vars {
-			value(v, "h4")
-		}
-		for _, f := range t.Funcs {
-			fn(f, f.Name, "h4")
-		}
-		for _, m := range t.Methods {
-			fn(m, t.Name+"."+m.Name, "h4")
-		}
-	}
-	w(`</section>`)
-	return oneBlock(b.String()), nil
-}
-
-var preBlock = regexp.MustCompile(`(?s)<pre>.*?</pre>`)
-
-// oneBlock makes html safe to drop into markdown as a single raw-HTML block: markdown ends an HTML
-// block at its first blank line, so newlines inside <pre> become &#10; and the rest become spaces.
-func oneBlock(s string) string {
-	s = preBlock.ReplaceAllStringFunc(s, func(pre string) string { return strings.ReplaceAll(pre, "\n", "&#10;") })
-	return strings.ReplaceAll(s, "\n", " ")
+	return goapi.Attach(Site, ix, goapi.LinkOptions{Prefer: []string{"github.com/panyam/goapplib"}})
 }
