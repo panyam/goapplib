@@ -18,6 +18,7 @@ goapplib/
 ├── muxbuilder.go       # Fluent MuxBuilder API
 ├── ratelimit.go        # Rate limiting middleware
 ├── precompressed.go    # PrecompressedFileServer: .br/.zst/.gz copies beside static files
+├── static/             # Static files: compressed once, cached by name. Works on embedded files
 ├── immutable/          # Cache of immutable GET answers, compressed once per answer
 ├── buildstamp.go       # StampBuild: X-Build-Id on every Connect answer
 ├── buildid/            # The build id stamped into a server and its wasm
@@ -184,7 +185,7 @@ A server-rendered page names its client-side islands in a `page.Spec`, written i
 
 ### 13b. Compressed Answers
 
-`PrecompressedFileServer` serves a `.br`, `.zst` or `.gz` copy written beside a static file. It picks the first of the server's encodings that the request accepts, and skips a copy older than its file. `GzipFileServer` is the gzip-only form and is deprecated. The `immutable` package keeps GET answers that a handler marked `immutable`, keyed by URI, encoding and caller. After the first ask it compresses a plain copy once in the background with brotli or zstd. Both came from agni (#279, #280). The docsite's `reference/compression` page has the details.
+`PrecompressedFileServer` serves a `.br`, `.zst` or `.gz` copy written beside a static file. It picks the first of the server's encodings that the request accepts, and skips a copy older than its file. `GzipFileServer` is the gzip-only form and is deprecated. `static.FileServer` also compresses embedded files, and sets Cache-Control from each file's name. The `immutable` package keeps GET answers that a handler marked `immutable`, keyed by URI, encoding and caller. After the first ask it compresses a plain copy once in the background with brotli or zstd. Both came from agni (#279, #280). The docsite's `reference/compression` page has the details.
 
 ### 13c. Seeds and Build Ids
 
