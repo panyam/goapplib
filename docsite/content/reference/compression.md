@@ -21,7 +21,7 @@ A copy older than its file is skipped, since it holds the file's old bytes. A bu
 
 Every answer carries `Vary: Accept-Encoding` and the source file's Content-Type. A copy of a file whose type Go's `mime` package doesn't know goes out as `application/octet-stream`. Every answer also has a strong ETag, a hash of the bytes sent, so a reload gets a 304.
 
-It sets no Cache-Control. Versioned asset URLs want `immutable`, and unversioned ones want `no-cache`, so the app sets it in a handler around this one:
+`PrecompressedFileServer` sets no Cache-Control. Versioned asset URLs want `immutable`, and unversioned ones want `no-cache`, so the app sets it in a handler around this one:
 
 ```go
 static := goapplib.PrecompressedFileServer(http.Dir("dist"))
@@ -34,6 +34,40 @@ mux.Handle("/static/", http.StripPrefix("/static", http.HandlerFunc(func(w http.
 An app that wants plain bytes for some requests deletes their Accept-Encoding before calling it. agni does that for a browser on the same machine. Over a loopback socket its 54.9 MB wasm arrives in about 30 ms, and decoding the brotli copy took about 100 ms.
 
 `GzipFileServer(root)` is `PrecompressedFileServer(root, "gzip")`, and is deprecated. Before 0.8.3 it served copies of `.wasm` and `.js` files alone, and didn't check their age.
+
+## Files in the binary, and cache lifetimes
+
+Say your server embeds its bundle with `go:embed`. No build step wrote `.br` copies, so the browser gets
+every script uncompressed, and gets it again on each reload. `static.FileServer` fixes both:
+
+```go
+import (
+	"github.com/panyam/goapplib/compress"
+	"github.com/panyam/goapplib/static"
+)
+
+files := static.FileServer(http.FS(embedded), static.Options{
+	Encoders: []compress.Encoder{compress.Brotli(9, 0), compress.Gzip(9)},
+	Hashed:   static.HashedName,
+})
+mux.Handle("/static/", http.StripPrefix("/static/", files))
+```
+
+- `Encoders` compress a text or wasm file that has no copy on disk. Each file is compressed once per
+  encoding, on the first request for it, and the result stays in memory.
+- `Hashed` says which names have a hash of their content, such as `chunk-I5SY67OQ.js`. The browser keeps
+  those for a year. It asks about every other file each time, and gets a 304 when nothing changed.
+- `HashedName` knows esbuild's names, and hashes in hex. Vite puts its hashed files in `assets/`, so pass a
+  func that checks for that folder.
+
+A browser offers brotli only over HTTPS and on localhost. Keep gzip in the list for a phone on the
+local network.
+
+If another origin loads your files, add `Vary: Origin` to every answer. Otherwise a browser can reuse a
+copy it cached without the CORS headers, and then block it.
+
+`static` is a package of its own, so an app can use it without the root package's dependencies.
+`PrecompressedFileServer` calls it.
 
 ## Immutable answers
 
