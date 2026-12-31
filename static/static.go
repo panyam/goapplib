@@ -3,6 +3,7 @@
 package static
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -10,10 +11,13 @@ import (
 	"mime"
 	"net/http"
 	"path"
+	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/panyam/goapplib/compress"
 	"github.com/panyam/goapplib/internal/acceptenc"
 )
 
@@ -26,6 +30,44 @@ type Options struct {
 	// preference, from "br" (.br), "zstd" (.zst) and "gzip" (.gz). Empty means all three, in that
 	// order. A copy older than its file is skipped.
 	Copies []string
+	// Encoders compress a text or wasm file that has no copy the request accepts, strongest first.
+	// The first request that needs an encoding waits for it, and later ones get the same bytes from
+	// memory. The server holds one compressed copy of each file for each encoder. Empty means such a
+	// file goes out plain. Files embedded in the binary usually want this, since committing copies
+	// beside them would double their size in the repo.
+	Encoders []compress.Encoder
+	// MaxCompress is the largest file Encoders compress, in bytes. 0 means 8 MB.
+	MaxCompress int64
+	// Hashed reports whether a file's name has a hash of its content, so new content always has a new
+	// name. A browser keeps such a file for a year without asking again. It asks about every other
+	// file each time, and gets a 304 when nothing changed. HashedName knows esbuild's names. nil sets
+	// no Cache-Control.
+	//
+	// A wrong yes leaves browsers on an old file for a year. A wrong no costs one small request.
+	Hashed func(name string) bool
+}
+
+const (
+	keepForever = "public, max-age=31536000, immutable"
+	askEachTime = "no-cache"
+)
+
+// esbuildHash is esbuild's "-" and eight base32 characters before the extension, as in
+// chunk-I5SY67OQ.js. A source map has its script's name and hash.
+var esbuildHash = regexp.MustCompile(`-[A-Z2-7]{8}(\.[a-z0-9]+)+$`)
+
+// hexHash is a hash in hex after a "-" or a ".", as in app.3f2a9c1b.js.
+var hexHash = regexp.MustCompile(`[-.]([0-9a-f]{8,64})(\.[a-z0-9]+)+$`)
+
+// HashedName reports whether name looks like one esbuild gave a chunk, or has at least eight hex
+// digits before its extension. Vite's and Rollup's default hashes mix cases and can look like a word,
+// so it says no to those. For Vite, pass a func that checks for its assets/ folder.
+func HashedName(name string) bool {
+	if esbuildHash.MatchString(name) {
+		return true
+	}
+	m := hexHash.FindStringSubmatch(name)
+	return m != nil && strings.ContainsAny(m[1], "0123456789") && strings.ContainsAny(m[1], "abcdef")
 }
 
 // FileServer serves the files in root. Every file has a strong ETag, a hash of the bytes sent, so a
@@ -43,6 +85,7 @@ func FileServer(root http.FileSystem, opts Options) http.Handler {
 	}
 	files := http.FileServer(root)
 	tags := &etagCache{byKey: map[string]string{}}
+	made := newMadeCopies(opts)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := path.Clean("/" + r.URL.Path)
 		f, err := root.Open(name)
@@ -53,6 +96,9 @@ func FileServer(root http.FileSystem, opts Options) http.Handler {
 		st, err := f.Stat()
 		if err != nil || st.IsDir() {
 			f.Close()
+			if opts.Hashed != nil {
+				w.Header().Set("Cache-Control", askEachTime)
+			}
 			files.ServeHTTP(w, r)
 			return
 		}
@@ -72,6 +118,13 @@ func FileServer(root http.FileSystem, opts Options) http.Handler {
 			break
 		}
 		defer sent.Close()
+		var content io.ReadSeeker = sent
+		size := sentStat.Size()
+		if encoding == "" {
+			if enc, b := made.of(name, st, f, r.Header.Get("Accept-Encoding")); enc != "" {
+				content, encoding, size = bytes.NewReader(b), enc, int64(len(b))
+			}
+		}
 		h := w.Header()
 		h.Add("Vary", "Accept-Encoding")
 		ctype := mime.TypeByExtension(path.Ext(name))
@@ -84,10 +137,16 @@ func FileServer(root http.FileSystem, opts Options) http.Handler {
 		if encoding != "" {
 			h.Set("Content-Encoding", encoding)
 		}
-		if tag, err := tags.of(name+"\x00"+encoding, sentStat.Size(), sentStat.ModTime(), sent); err == nil {
+		if tag, err := tags.of(name+"\x00"+encoding, size, sentStat.ModTime(), content); err == nil {
 			h.Set("ETag", tag)
 		}
-		http.ServeContent(w, r, name, st.ModTime(), sent)
+		if opts.Hashed != nil {
+			h.Set("Cache-Control", askEachTime)
+			if opts.Hashed(name) {
+				h.Set("Cache-Control", keepForever)
+			}
+		}
+		http.ServeContent(w, r, name, st.ModTime(), content)
 	})
 }
 
