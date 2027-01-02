@@ -144,4 +144,4 @@ exercise-walk: ## Issue #362's exercise: tsappkit-walk's example in check and re
 # the next patch version without a GitHub release; `dagbump publish` makes the release later.
 # The flags are in dagbump's README, "Staged releases".
 tag-next:
-	go run github.com/panyam/devloop/cmd/dagbump@v0.8.4 release --next-patch --no-github-release --allow-lagging --branch $(LOCAL_CI_BRANCH)
+	go run github.com/panyam/devloop/cmd/dagbump@v0.9.14 release --next-patch --no-github-release --allow-lagging --branch $(LOCAL_CI_BRANCH)
